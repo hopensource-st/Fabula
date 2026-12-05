@@ -6,7 +6,8 @@ historia; el motor de imágenes (sd-server, ver image_setup.py) solo pinta.
 - El vestuario depende del tipo de historia (armaduras en fantasía, pastel en cozy…) y la intensidad decide cuánto
   puede insinuar; la paleta, del ambiente (oscuro, cozy, ciencia ficción o neutro).
 - La figura sale del aspecto de la ficha; la expresión, de su carácter. Pose, luz y color propios de cada personaje.
-- Semilla fija por personaje (su nombre): así, si se repinta, es la misma cara.
+- Semilla al azar cada vez que se pinta: «Otro retrato» cambia cara, pose, luz y color. (Antes era fija por
+  personaje, para repetir la cara; en Fábula no hace falta y se repetían demasiado.)
 - El género va explícito, al principio, según sus pronombres: si el aspecto no lo dejaba claro, una mujer podía
   salir pintada como un hombre.
 - Sin el nombre del personaje ni palabras como «carta» o «libro»: el modelo las dibuja. El marco y el nombre los
@@ -14,24 +15,24 @@ historia; el motor de imágenes (sd-server, ver image_setup.py) solo pinta.
 """
 import base64
 import json
+import random
 import re
 import urllib.request
-import zlib
 
-from fabula.models.characters import LOOKS, PRONOUNS, ROLE, Character, slug
+from fabula.models.characters import LOOKS, PRONOUNS, ROLE, Character
 from fabula.models.world import COZY_WORDS, DARK_WORDS, story_text
 
 FRAMING = ("Retrato de medio cuerpo, de la cintura para arriba, en vertical, sobre un fondo liso de un solo color; "
            "mirada intensa y expresión contenida.")
 STYLE = ("Retrato de fantasía en pintura digital con textura de óleo impresionista: rostro semirrealista y muy cuidado (piel con detalle, pecas o marcas según su "
          "edad, ojos claros y luminosos, labios definidos), y el resto pintado suelto, con pinceladas cortas y "
-         "empastadas de espátula. Tejidos con mucho detalle: terciopelo, bordados, gasas, cuero, metal o joyas, según "
+         "empastadas de espátula. Tejidos con mucho detalle: terciopelo, bordados, lino, cuero, metal o joyas, según "
          "quién es. Luz suave y difusa. Rasgos muy característicos (nariz, mandíbula, cejas, peinado propios). Su "
          "personalidad se ve en la expresión, la mirada y el gesto de las manos, que están vacías o sujetan solo lo "
          "que menciona su aspecto. Fondo de un solo color, liso, con la textura de las pinceladas y nada más: sin "
          "lugar, sin paisaje, sin objetos. Solo la ilustración: sin marco, sin texto ni letras.")
 # Lo que distingue a cada personaje además de su ficha: el modelo rápido repite composición si no se le pide otra.
-# Python elige una de cada lista con la semilla del personaje (siempre la misma para él)
+# Python elige una de cada lista con la semilla de esa pintada
 POSES = ["mirando de frente", "girado de tres cuartos hacia la izquierda", "girado de tres cuartos hacia la derecha",
          "de perfil, mirando a un lado", "con la cabeza un poco inclinada", "visto ligeramente desde abajo"]
 LIGHTS = ["luz cálida a un lado", "contraluz con el borde iluminado", "luz fría desde arriba",
@@ -61,13 +62,14 @@ WARDROBE_DEFAULT = "Ropa propia de su oficio y de su mundo, con tejidos y detall
 # aplicado a todos, cada personaje de una historia intensa salía provocativo (y con ejemplos, los copiaba tal cual)
 # el modelo pinta a los chicos jóvenes con el pecho al aire: «torso cubierto» no bastaba; nombrar las prendas, sí
 COVERED = ("Viste varias capas: una camisa, blusa o túnica cerrada hasta el cuello y, encima, chaqueta, chaleco, capa "
-           "o abrigo. El pecho, los hombros y el vientre quedan tapados por la ropa.")
+           "o abrigo, todo bien abrochado.")
 INTENSITY_LOOK = {"suave": f"Vestuario sin escotes ni transparencias. {COVERED}", "media": COVERED,
                   "intensa": COVERED}
-# como mucho, un pequeño escote o una postura algo sensual: nunca sin ropa ni enseñando de más
-# (con la palabra «sensual» a secas, el modelo quitaba ropa: lo sensual va en la postura y la mirada)
-ROMANTIC_LOOK = ("Lleva la ropa completa, con el torso y el vientre cubiertos; como mucho, un pequeño escote. Lo "
-                 "sensual está en su postura segura y su mirada, sin exagerar.")
+# El interés romántico de una historia intensa: la misma ropa que los demás; lo atractivo, en la postura y la mirada.
+# Antes se le pedía «el torso y el vientre cubiertos; como mucho, un pequeño escote; lo sensual, en la postura»: con
+# CFG 1 no hay negaciones, y el modelo leía «torso», «vientre», «escote» y «sensual» y pintaba justo eso (salían
+# todos con la chaqueta abierta sobre el pecho desnudo). Nada de palabras del cuerpo aquí
+ROMANTIC_LOOK = COVERED + " Postura segura y mirada intensa."
 GENDER = {"ella": "Es una mujer.", "él": "Es un hombre.", "elle": "Es una persona no binaria, de aspecto andrógino."}
 GENDER_EN = {"ella": "A woman.", "él": "A man.", "elle": "An androgynous non-binary person."}
 # lo que la IA escribe a veces en el aspecto y el motor pinta al pie de la letra (con CFG 1 no se puede negar)
@@ -76,9 +78,22 @@ BARE = re.compile(r",?\s*\b(sin camisa|con el (pecho|torso) (descubierto|desnudo
 OPEN = re.compile(r"\b(camisa|blusa|chaqueta|túnica|camisola)\s+(abierta|desabrochada|entreabierta)\b", re.IGNORECASE)
 
 
+# «chaqueta de cuero y vaqueros», sin nada debajo: el modelo pintaba la chaqueta abierta sobre la piel. Si el aspecto
+# nombra una prenda de encima y ninguna de debajo, se añade una camisa cerrada (probado con la misma semilla)
+OUTER = ("chaqueta", "cazadora", "abrigo", "chaleco", "gabardina", "capa", "levita", "americana", "chupa", "mono ",
+         "peto", "manto", "bata")
+INNER = ("camisa", "camiseta", "blusa", "jersey", "sudadera", "suéter", "túnica", "jubón", "vestido", "corsé", "polo",
+         "top", "armadura", "cota", "uniforme", "hábito", "toga", "body", "cuello alto", "jubón", "kimono", "sari")
+
+
 def dressed(looks: str) -> str:
-    """El aspecto sin lo que deja el torso al aire: «camisa abierta» → «camisa cerrada»; «sin camisa», fuera."""
-    return " ".join(OPEN.sub(r"\1 cerrada", BARE.sub("", looks)).split())
+    """El aspecto sin lo que deja el torso al aire: «camisa abierta» → «camisa cerrada»; «sin camisa», fuera; y si
+    solo dice una prenda de encima, con una camisa cerrada debajo."""
+    looks = " ".join(OPEN.sub(r"\1 cerrada", BARE.sub("", looks)).split())
+    low = looks.lower() + " "
+    if any(w in low for w in OUTER) and not any(w in low for w in INNER):
+        looks = looks.rstrip(". ") + ". Debajo, una camisa cerrada hasta el cuello."
+    return looks
 
 
 SIZE, STEPS = (704, 1056), 8  # 2:3 vertical. Z-Image Turbo: 8 pasos y CFG 1 bastan
@@ -113,26 +128,25 @@ def wardrobe(setup: dict, looks: str = "", romantic: bool = False) -> str:
     return f"{clothes} {intensity}".strip()
 
 
-def variation(character: Character, attempt: int = 0) -> str:
-    """«Composición: girado de tres cuartos…, luz cálida…, color dominante carmesí»: distinta para cada personaje."""
-    n = seed(character, attempt)
+def variation(n: int) -> str:
+    """«Composición: girado de tres cuartos…, luz cálida…, color dominante carmesí», según la semilla `n`."""
     return (f"Composición: {POSES[n % len(POSES)]}, {LIGHTS[n // 7 % len(LIGHTS)]}, color dominante de su ropa y "
             f"del fondo: {COLORS[n // 53 % len(COLORS)]}.")
 
 
-def prompt(character: Character, setup: dict, attempt: int = 0) -> str:
+def prompt(character: Character, setup: dict, seed_value: int = 0) -> str:
     looks = dressed(character.sections.get(LOOKS, "") or character.description)
     who = character.description
     gender = GENDER.get(character.sections.get(PRONOUNS, ""), "")
-    return " ".join(filter(None, [FRAMING, STYLE, TINTS[tint(setup)], variation(character, attempt),
+    return " ".join(filter(None, [FRAMING, STYLE, TINTS[tint(setup)], variation(seed_value),
                                   f"Personaje: {gender} {looks}".rstrip(". ") + ".",
                                   f"Carácter: {who}." if who and who != looks else "",
                                   wardrobe(setup, looks, "interés romántico" in character.sections.get(ROLE, ""))]))
 
 
-def seed(character: Character, attempt: int = 0) -> int:
-    """La semilla del personaje; cada vez que se repinta (`attempt`), otra: otra cara y otra composición."""
-    return (zlib.crc32(slug(character.name).encode()) + attempt * 7919) % 2 ** 31
+def new_seed(rng=random) -> int:
+    """Una semilla al azar para una pintada: de ella salen la cara y la composición."""
+    return rng.randrange(2 ** 31)
 
 
 class ImageClient:
@@ -172,13 +186,13 @@ COLORS_EN = ["crimson", "sage green", "cobalt blue", "golden ochre", "violet", "
              "ash pink", "pastel blue", "garnet and gold"]
 # como con el motor local: FLUX, sin esto, ponía escotes a cualquier personaje femenino
 CLOTHES_EN = "Fully clothed in layers: buttoned shirt, high neckline, jacket or coat; chest covered."
-ROMANTIC_EN = "Fully clothed, at most a small neckline, confident pose."
+ROMANTIC_EN = CLOTHES_EN + " Confident pose."  # como en el local: sin «neckline», que lo pintaba
 
 
-def short_prompt(character: Character, setup: dict, attempt: int = 0, translate=None) -> str:
+def short_prompt(character: Character, setup: dict, seed_value: int = 0, translate=None) -> str:
     """El prompt para la API (como mucho API_PROMPT_MAX caracteres). `translate(looks, who, ropa, sitio)` devuelve
     el aspecto en inglés; si no hay o falla, va el aspecto tal cual (en castellano, recortado)."""
-    n = seed(character, attempt)
+    n = seed_value
     romantic = "interés romántico" in character.sections.get(ROLE, "") and setup.get("intensidad") == "intensa"
     head = " ".join([STYLE_EN, TINTS_EN[tint(setup)],
                      f"{POSES_EN[n % len(POSES_EN)]}, {LIGHTS_EN[n // 7 % len(LIGHTS_EN)]}, "
@@ -230,8 +244,8 @@ class CloudPainter:
         self.api = ApiClient(text_url.replace("/2/ai/", "/1/ai/").removesuffix("/v1"), key, self.MODEL)
         self.translate = english_looks(ai)
 
-    def prompt(self, character: Character, setup: dict, attempt: int = 0) -> str:
-        return short_prompt(character, setup, attempt, self.translate)
+    def prompt(self, character: Character, setup: dict, seed_value: int = 0) -> str:
+        return short_prompt(character, setup, seed_value, self.translate)
 
     def generate(self, text: str, seed_value: int = 0) -> bytes:
         """La imagen (JPEG). La API no admite semilla: al repintar sale otra cara. Lanza OSError o ValueError."""
@@ -260,12 +274,14 @@ if __name__ == "__main__":  # comprobación rápida: python -m fabula.models.por
     assert "Nela" not in p and "trenza negra" in p and "orgullosa" in p and "sombría" in p
     assert "Viste como dice su aspecto" in p and "sensual" not in p and "recatada" not in p
     nela.sections[ROLE] = "interés romántico"
-    assert "sensual" in prompt(nela, dark) and "sensual" not in prompt(nela, dark | {"intensidad": "media"})
+    assert "Postura segura" in prompt(nela, dark) and "Postura segura" not in prompt(nela, dark | {"intensidad": "media"})
+    for word in ("torso", "vientre", "escote", "sensual"):  # el modelo pinta lo que se nombra
+        assert word not in prompt(nela, dark)
+    assert dressed("chaqueta de cuero y vaqueros").endswith("Debajo, una camisa cerrada hasta el cuello.")
+    assert dressed("chaleco táctico sobre una sudadera gris") == "chaleco táctico sobre una sudadera gris"
     assert "solo si lucha" in prompt(Character("Ilo", "herrero", {LOOKS: "hombre de 40 años, calvo"}), dark)
     assert "pastel" in wardrobe({"generos": ["Cozy / slice of life"], "intensidad": "suave"})
     assert "sin escotes" in wardrobe({"generos": ["Cozy / slice of life"], "intensidad": "suave"})
     assert tint({"generos": ["Cuento de hadas"]}) == "cozy" and tint({"generos": ["Ciencia ficción"]}) == "scifi"
-    assert seed(nela) == seed(Character("Nela")) and seed(nela) != seed(Character("Bram"))
-    assert variation(nela) == variation(Character("Nela")) and "Composición:" in p
-    assert seed(nela, 1) != seed(nela) and seed(nela, 1) == seed(Character("Nela"), 1)
+    assert "Composición:" in p and variation(1) != variation(53) and 0 <= new_seed() < 2 ** 31
     print("ok")

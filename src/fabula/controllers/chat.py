@@ -443,12 +443,11 @@ class ChatController:
         missing = [c for c in story.characters.all() if not self._portrait_path(story, c).exists()]
         if not missing:
             return {"pintados": []}
-        attempts = story.load_state().get("repintados", {})
-        error = self._paint(story, setup, missing, attempts)
+        error = self._paint(story, setup, missing)
         return {"pintados": [], "error": error} if error else {"pintados": [c.name for c in missing]}
 
     def repaint_portrait(self, conversation_id: int, name: str) -> dict | None:
-        """«Repintar»: otra semilla para ese personaje (otra cara y otra composición), con lo que diga ahora su ficha
+        """«Repintar»: otra semilla al azar (otra cara y otra composición), con lo que diga ahora su ficha
         (si se ha editado el aspecto, cuenta). None si no existe el personaje; {"error"} si no se pudo."""
         story = self.story(conversation_id)
         setup = story.load_setup()
@@ -456,11 +455,7 @@ class ChatController:
         if target is None or not self.painter:  # con un pintor basta: la protagonista se pinta aunque la partida no
             return None
         character, path = target
-        state = story.load_state()
-        attempts = state.setdefault("repintados", {})
-        attempts[character.name] = attempts.get(character.name, 0) + 1
-        story.save_state(state)
-        error = self._paint(story, setup, [character], attempts, [path])
+        error = self._paint(story, setup, [character], [path])
         return {"error": error} if error else {"retrato": self._portrait_url(conversation_id, story, character, path)}
 
     @staticmethod
@@ -493,13 +488,12 @@ class ChatController:
         path.write_bytes(image)  # se llama .png aunque sea JPG, como los de Infomaniak: el navegador lo reconoce igual
         return {"retrato": self._portrait_url(conversation_id, story, character, path)}
 
-    def _paint(self, story: Story, setup: dict, characters: list[Character], attempts: dict,
-               paths: list[Path] | None = None) -> str:
+    def _paint(self, story: Story, setup: dict, characters: list[Character], paths: list[Path] | None = None) -> str:
         """Pinta una tanda (sacando antes a Gemma de la tarjeta). Devuelve el error, o "" si ha ido bien."""
         build = getattr(self.painter, "prompt", portraits.prompt)  # los retratos en internet llevan su prompt corto
         paths = paths or [self._portrait_path(story, c) for c in characters]
-        jobs = [(path, build(c, setup, attempts.get(c.name, 0)), portraits.seed(c, attempts.get(c.name, 0)))
-                for c, path in zip(characters, paths)]
+        seeds = [portraits.new_seed(self.rng) for _ in characters]  # cada pintada, otra: más variedad
+        jobs = [(path, build(c, setup, n), n) for c, path, n in zip(characters, paths, seeds)]
         with self._gpu_lock:
             try:
                 if hasattr(self.client, "unload") and self.client.model:
