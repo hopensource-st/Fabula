@@ -17,7 +17,7 @@ from fabula.models.conversation import Message
 from fabula.models.feelings import BASE as BASE_FEELINGS
 from fabula.models import plots
 from fabula.models.narrator_prompt import LANGUAGE
-from fabula.models.tarot import conflict, label
+from fabula.models.tarot import label, seeds
 
 
 BANNED_NAMES = ["Eldoria", "Elara", "Aelar", "Kael", "Lyra", "Seraphina", "Thorne", "Valoria", "Aetheria",
@@ -183,7 +183,7 @@ def schema(romance: bool, positions: list[str] = ()) -> dict:
 # Lo que manda cuando algo choca, escrito una sola vez (PLAN.md, 13): antes varias partes decían «por encima de todo»
 PRIORITY = ("Si algo choca, manda este orden: 1) lo que pide el jugador y lo que hay que evitar; 2) dónde ocurre y "
             "cuánto de lo imposible hay; 3) el tono y la escala; 4) la trama; 5) las cartas, que dentro de todo eso "
-            "eligen de qué tipo es cada conflicto.")
+            "eligen de qué va cada conflicto.")
 # lo que reciben las dos llamadas del mundo, en el orden de PRIORITY
 BRIEF = """\
 Tipo de historia: {genres}.
@@ -203,9 +203,9 @@ sobre este marco, se crearán los personajes, la misión y los lugares. Original
 {brief}
 Devuelve solo JSON:
 - nombre: {world_name}
-- situacion: cómo está el mundo ahora y por qué (2 frases). No menciones géneros, tono ni al protagonista. Nada de comercio, rutas, escasez, suministros ni deudas, salvo que lo pidan el jugador, la trama o una carta.
-- amenaza_vigente: {vigente}, a la escala de la historia (1 frase).
-- amenaza_acecho: {acecho} (1 frase).
+- situacion: cómo está el mundo ahora y por qué (2 frases). No menciones géneros, tono ni al protagonista. Nada de comercio, rutas, escasez, suministros ni deudas, salvo que lo pidan el jugador, la trama o una carta.{seed_situacion}
+- amenaza_vigente: {vigente}, a la escala de la historia (1 frase).{seed_amenaza_vigente}
+- amenaza_acecho: {acecho} (1 frase).{seed_amenaza_acecho}
 - estilo_nombres: {names_style}
 - reglas: cómo funciona este mundo, una frase concreta para cada cosa: manda (quién manda de verdad y cómo), \
 normas (lo que todos hacen o respetan, escrito o no), prohibido (lo que está prohibido o mal visto, y qué le pasa \
@@ -480,14 +480,20 @@ CARDS_RULE = ("Cartas del tarot que inspiran cada parte. Interpreta su sentido d
 
 # las posiciones cuya carta decide de qué tipo es el conflicto (las dos tensiones y cómo está el mundo)
 CONFLICT_POSITIONS = ("situacion", "amenaza_vigente", "amenaza_acecho")
+# «contada como … del tipo de historia»: sin esto, la semilla mandaba más que el género, y en un terror la amenaza
+# acababa siendo «un puesto directivo que queda libre»
+SEED_FIELD = (" Sale de una de estas semillas de su carta, no de lo típico del género: elige la que mejor case y "
+              "cuéntala como lo contaría el tipo de historia (en un terror, que dé miedo; en una comedia, que haga "
+              "gracia), adaptada al mundo y sin copiar sus palabras: {seeds}.")
 
 
-def conflict_hint(card: dict) -> str:
-    """« → el conflicto es de este tipo: …» para las cartas de las tensiones, según su palo."""
-    family = conflict(card["carta"]) if card.get("posicion") in CONFLICT_POSITIONS else ""
-    # «sin copiar estas palabras»: gemma escribía la amenaza como «Una lealtad puesta a prueba por…»
-    return (f" → el conflicto es de este tipo (elige uno y cuéntalo con hechos concretos, sin copiar estas palabras): "
-            f"{family}") if family else ""
+def conflict_hint(card: dict, rng=random) -> str:
+    """« → semillas: …» para las cartas de las tensiones: tres situaciones sorteadas de su palo (tarot.SEEDS)."""
+    if card.get("posicion") not in CONFLICT_POSITIONS:
+        return ""
+    # «sin copiarla»: gemma escribía la amenaza con las mismas palabras de la pista
+    return (" → parte de una de estas semillas (elige una, adáptala al mundo y al sentido de la carta, sin copiarla): "
+            + "; ".join(seeds(card["carta"], rng)))
 
 
 def card_name(card: dict) -> str:
@@ -779,7 +785,7 @@ def generate(client, setup: dict, spread: list[dict] = (), used: list[str] = (),
     used_line = (" Tampoco repitas, ni con variantes parecidas, nombres de otras historias: " + ", ".join(used) + "."
                  if used else "")
 
-    def brief(cards: list[dict]) -> str:
+    def brief(cards: list[dict], seeded: bool = False) -> str:
         return BRIEF.format(
             genres=kinds(setup), priority=PRIORITY, player=player,
             minor=MINOR_RULE + "\n" if is_minor(setup) else "",
@@ -790,14 +796,22 @@ def generate(client, setup: dict, spread: list[dict] = (), used: list[str] = (),
             tone=tone.replace(f"Evita por completo: {setup.get('evitar')}.", "").strip(),  # el «evitar», en el punto 1
             scale=scale_rule(setup), plot=fields["plot"],
             cards=(CARDS_RULE + "\n".join(f"- {c['posicion']}: {label(c['carta'], c['invertida'])}"
-                                           + conflict_hint(c) for c in cards)
+                                           + ("" if seeded else conflict_hint(c, rng)) for c in cards)
                    + "\n") if cards else "")
 
     # 1) el marco, con las cartas de cómo está el mundo y de sus amenazas
     frame_cards = [c for c in spread if c["posicion"] in FRAME_KEYS]
     level = fantasy_level(setup)
+    # las semillas de cada tensión, junto a su campo: en la lista de cartas quedaban lejos y gemma tiraba de los
+    # ejemplos de la plantilla («desapariciones, ruidos…»), que con semilla se quitan
+    cards_at = {c["posicion"]: c for c in frame_cards}
+    seeded = {k: SEED_FIELD.format(seeds="; ".join(seeds(cards_at[k]["carta"], rng)))
+              if k in cards_at else "" for k in CONFLICT_POSITIONS}
+    plain = {k: re.sub(r"\s*\([^)]*\)", "", fields[k]) if seeded[f"amenaza_{k}"] else fields[k]
+             for k in ("vigente", "acecho")}
     frame_prompt = FRAME_PROMPT.format(
-        brief=brief(frame_cards), vigente=fields["vigente"], acecho=fields["acecho"],
+        brief=brief(frame_cards, seeded=True), vigente=plain["vigente"], acecho=plain["acecho"],
+        **{f"seed_{k}": v for k, v in seeded.items()},
         fantastic=FANTASTIC_FIELD.format(count=FANTASTIC_COUNT[level]) if level in FANTASTIC_COUNT else "",
         banned=", ".join(BANNED_NAMES), banned_words=", ".join(BANNED_WORDS), used=used_line, language=LANGUAGE,
         **names_fields(setup))
@@ -928,7 +942,7 @@ NEXT_FIELDS = ["situacion", "amenaza_vigente", "amenaza_acecho", "objetivo", "mo
 
 
 def generate_next(client, setup: dict, story: str, people: list[str], change: dict, spread: list[dict] = (),
-                  used: list[str] = ()) -> tuple[dict, list[dict], str]:
+                  used: list[str] = (), rng=random) -> tuple[dict, list[dict], str]:
     """La siguiente aventura en el mismo mundo: (mundo actualizado, rostros, qué ha cambiado). `story`: lo que ha
     pasado; `people`: «Nombre (papel)» de los personajes que ya existen; `change`: la carta de «El mundo cambia».
     Lanza OSError si Ollama falla y ValueError si no responde JSON."""
@@ -944,7 +958,7 @@ def generate_next(client, setup: dict, story: str, people: list[str], change: di
         fantasy=FANTASY[fantasy_level(setup)], world=narrator_view(old),
         story=story or "(sin resumen)", people=", ".join(people) or "ninguno", player=player_line(setup),
         change=label(change["carta"], change["invertida"]), names=old.get("estilo_nombres", ""),
-        cards=(CARDS_RULE + "\n".join(f"- {c['posicion']}: {label(c['carta'], c['invertida'])}" + conflict_hint(c)
+        cards=(CARDS_RULE + "\n".join(f"- {c['posicion']}: {label(c['carta'], c['invertida'])}" + conflict_hint(c, rng)
                                        for c in spread)
                + "\n") if spread else "",
         banned=", ".join([*BANNED_NAMES, *used]), language=LANGUAGE, **names_fields(setup),

@@ -1047,7 +1047,7 @@ class ChatController:
         told = story.load_summary()[-SUMMARY_SENT:] + story.load_log()[-LOG_SENT:] + story.load_chronicle()[-6:]
         try:
             world, faces, changed = generate_next(self.client, setup, "\n".join(told), people, change, spread,
-                                                  self.used_names.recent())
+                                                  self.used_names.recent(), rng=self.rng)
         except (OSError, ValueError) as e:
             return {"error": f"No se pudo preparar la siguiente aventura: {e}"}
         self._cast_next(story, characters, faces, world, setup)

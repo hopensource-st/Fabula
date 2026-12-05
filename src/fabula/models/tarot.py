@@ -17,23 +17,100 @@ SUITS = {  # palo → ámbito
     "Oros": "lo material y el saber práctico",
 }
 
-# Qué tipo de conflicto da cada palo al crear el mundo. Las numeradas solo decían su numerología y su ámbito
-# («estabilidad…; lo material y el saber práctico»): demasiado abstracto, y gemma volvía a sus temas de siempre
-# (comercio, escasez, deudas), sobre todo con Oros. Ahora esos temas solo los trae una carta de Oros, y como una opción
-# más: alguna vez está bien, el problema era que salían siempre. Solo lo recibe el creador del mundo; en el chat, la
-# carta no cambia
-CONFLICTS = {
-    "Espadas": "un crimen, una mentira, una traición, un juicio, una conspiración o un secreto que alguien quiere enterrar",
-    "Bastos": "una ambición, una rivalidad, una venganza, una persecución, una huida o un desafío violento",
-    "Copas": "un amor, una familia rota, unos celos, un duelo, una lealtad puesta a prueba o una obsesión",
-    "Oros": "una herencia, una casa o una tierra, un objeto codiciado, un oficio, la salud, una deuda o un negocio "
-            "que se hunde (con esta carta, estos dos sí valen, aunque en general se eviten)",
+# Semillas de conflicto para crear el mundo: situaciones concretas con personas, no categorías. Las numeradas solo
+# decían su numerología y su ámbito («estabilidad…; lo material y el saber práctico»), demasiado abstracto, y gemma
+# volvía a sus temas de siempre (comercio, escasez, deudas). Luego hubo una familia fija por palo, pero con seis
+# opciones el modelo cogía siempre las mismas. Ahora Python sortea unas pocas de cada palo (ver seeds); los arcanos
+# mayores, comodines, sortean de todos. Escritas para cualquier ambientación (sin objetos de una época) y para que el
+# tono las vuelva amables u oscuras. Solo las recibe el creador del mundo; en el chat, la carta no cambia
+SEEDS = {
+    "Espadas": [  # la verdad, la mentira y la ley
+        "un testigo que vio algo y ahora cambia su versión",
+        "una carta anónima que acusa a alguien respetado",
+        "un juicio cuyo veredicto todos saben comprado",
+        "alguien que lleva años viviendo con un nombre falso",
+        "un documento que demuestra que algo pertenece a otra persona",
+        "un accidente que no fue un accidente",
+        "un chantaje que dura ya demasiado",
+        "un informante que trabaja para los dos bandos",
+        "una confesión hecha a la persona equivocada",
+        "un diario que alguien está desesperado por recuperar",
+        "una desaparición que nadie ha denunciado",
+        "una norma injusta que alguien rompe a la vista de todos",
+        "un error de alguien de confianza que costó una vida",
+        "un rumor que alguien difunde a propósito",
+        "una promesa arrancada bajo amenaza",
+        "una prueba o un examen amañado",
+        "una investigación cerrada demasiado deprisa",
+        "dos versiones incompatibles de lo que pasó aquella noche",
+    ],
+    "Bastos": [  # la ambición, la fuerza y la acción
+        "una competición que alguien no puede permitirse perder",
+        "alguien que huye y ha pedido refugio",
+        "una venganza preparada durante años",
+        "un puesto que solo puede ser para uno de los dos",
+        "un incendio que alguien provocó",
+        "una pelea que acabó mucho peor de lo que nadie quería",
+        "una expedición de la que volvió uno menos",
+        "alguien que reta en público a quien manda",
+        "un perseguidor que va tras la persona equivocada",
+        "un grupo que se toma la justicia por su mano",
+        "una carrera contra el tiempo antes de que alguien llegue",
+        "un antiguo campeón que no acepta retirarse",
+        "una banda que recluta a los jóvenes del lugar",
+        "una frontera que alguien tiene que cruzar esta noche",
+        "una deuda de honor que solo se paga con un favor peligroso",
+        "un rival que siempre llega un paso por delante",
+        "alguien que ha jurado proteger a quien no se deja",
+        "una obra que alguien quiere detener a toda costa",
+    ],
+    "Copas": [  # los vínculos y lo que se siente
+        "alguien que vuelve después de años y nadie quiere decir por qué se fue",
+        "una boda que una de las dos familias quiere impedir",
+        "un hijo o una hija que no es de quien todos creen",
+        "dos hermanos que no se hablan desde un entierro",
+        "una carta de amor que llegó a la persona equivocada",
+        "un amor prohibido por quien manda",
+        "una amistad que se rompe por un secreto",
+        "una criatura que alguien encontró y crió sin decir de dónde venía",
+        "un duelo que alguien no consigue cerrar",
+        "alguien obsesionado con una persona que no le corresponde",
+        "una familia que conserva la habitación de alguien tal como la dejó",
+        "una reconciliación que alguien quiere impedir",
+        "celos entre hermanos por el favor de un padre o una madre",
+        "una promesa de amor hecha antes de una partida",
+        "alguien que finge querer a otra persona por interés",
+        "un compromiso acordado por las familias",
+        "una celebración que saca a la luz viejas heridas",
+        "alguien que cuida a un enfermo y empieza a desear que acabe",
+    ],
+    "Oros": [  # lo que se tiene, se hereda y se pierde (alguna deuda o negocio, como una semilla más)
+        "una herencia repartida de una forma que nadie entiende",
+        "una casa que nadie de la familia quiere vender",
+        "un objeto robado que pasa de mano en mano",
+        "un oficio que se perderá con la última persona que lo sabe hacer",
+        "una tierra que alguien reclama con papeles dudosos",
+        "una enfermedad que alguien oculta",
+        "algo valioso escondido del que solo se sabe la mitad",
+        "una deuda que pasa de padres a hijos",
+        "un negocio familiar que se hunde y alguien hace trampas para salvarlo",
+        "una pieza única que resulta ser falsa",
+        "un premio o un puesto que cambiaría una vida",
+        "un edificio que se cae a pedazos y alguien que se niega a salir de él",
+        "un encargo que alguien no puede rechazar",
+        "un objeto heredado que todos quieren y nadie sabe por qué",
+        "un cuerpo que no está donde debería estar",
+        "un soborno que alguien aceptó una sola vez",
+        "un regalo demasiado caro de alguien que no debería poder pagarlo",
+        "una apuesta que se fue de las manos",
+    ],
 }
 
 
-def conflict(card: str) -> str:
-    """La familia de conflictos de una carta (las del palo); los arcanos mayores ya son concretos: nada."""
-    return CONFLICTS.get(card.partition(" de ")[2], "")
+def seeds(card: str, rng: random.Random, count: int = 3) -> list[str]:
+    """`count` semillas al azar del palo de la carta; los arcanos mayores, de todos los palos."""
+    pool = SEEDS.get(card.partition(" de ")[2]) or [s for suit in SEEDS.values() for s in suit]
+    return rng.sample(pool, count)
 
 
 # nombre → (del derecho, invertida)

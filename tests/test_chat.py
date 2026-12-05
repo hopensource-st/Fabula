@@ -1408,10 +1408,17 @@ def test_los_lugares_llevan_quien_y_reglas():
     assert place_parts("La Abadía: campanas | Objetivo: el badajo")["objetivo"] == "el badajo"  # los de antes
 
 
-def test_las_cartas_de_las_tensiones_eligen_el_tipo_de_conflicto():
+def test_las_cartas_de_las_tensiones_sortean_semillas_de_su_palo():
+    import random
+    from fabula.models.tarot import SEEDS
     from fabula.models.world import conflict_hint
-    hint = conflict_hint({"posicion": "amenaza_vigente", "carta": "Seis de Oros", "invertida": True})
-    assert "una herencia" in hint and "una deuda" in hint  # alguna vez sí, pero solo si lo trae Oros
-    assert "un crimen" in conflict_hint({"posicion": "situacion", "carta": "Rey de Espadas", "invertida": False})
-    assert conflict_hint({"posicion": "amenaza_acecho", "carta": "La Torre", "invertida": False}) == ""  # mayor
-    assert conflict_hint({"posicion": "rostro_cambia", "carta": "As de Copas", "invertida": False}) == ""  # no es tensión
+    rng = random.Random(1)
+    hint = conflict_hint({"posicion": "amenaza_vigente", "carta": "Seis de Oros", "invertida": True}, rng)
+    offered = hint.partition("sin copiarla): ")[2].split("; ")
+    assert len(offered) == 3 and set(offered) <= set(SEEDS["Oros"])
+    # distintas partidas, distintas semillas
+    assert len({conflict_hint({"posicion": "situacion", "carta": "Rey de Espadas"}, rng) for _ in range(5)}) > 1
+    everything = {s for suit in SEEDS.values() for s in suit}  # los mayores, comodines: de todos los palos
+    offered = conflict_hint({"posicion": "amenaza_acecho", "carta": "La Torre"}, rng).partition("sin copiarla): ")[2]
+    assert set(offered.split("; ")) <= everything
+    assert conflict_hint({"posicion": "rostro_cambia", "carta": "As de Copas"}, rng) == ""  # no es una tensión
