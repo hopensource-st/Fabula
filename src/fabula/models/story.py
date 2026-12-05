@@ -37,6 +37,7 @@ SETUP_FIELDS = {
     "tono": (STORY, "Tono"), "intensidad": (STORY, "Intensidad"), "fantasia": (STORY, "Fantasía"),
     "ritmo": (STORY, "Ritmo"), "duracion": (STORY, "Duración de la aventura"),
     "evitar": (STORY, "Evitar"), "mecanicas": (STORY, "Mecánicas de juego"),
+    "relaciones": (STORY, "Relaciones que se siguen"),  # vacío: todas (partidas de antes)
     "obsesion": (STORY, "Obsesión secreta"), "muerte": (STORY, "El protagonista puede morir"),
     "imagenes": (STORY, "Retratos"),
     "trama": (STORY, "Trama"),  # la decide Python al crear el mundo (ver plots.py); sin ella, Aventura
@@ -44,11 +45,15 @@ SETUP_FIELDS = {
     "situacion": (STORY, "Tu idea del mundo"), "amenaza_vigente": (STORY, "Tu amenaza vigente"),
     "amenaza_acecho": (STORY, "Tu amenaza al acecho"), "interes": (STORY, "Interés romántico deseado"),
     "interes_pronombres": (STORY, "Pronombres del interés romántico"),
-    "nombre": (PLAYER, "Nombre"), "pronombres": (PLAYER, "Pronombres"),
+    "interes_edad": (STORY, "Edad del interés romántico"),
+    "nombre": (PLAYER, "Nombre"), "pronombres": (PLAYER, "Pronombres"), "edad": (PLAYER, "Edad"),
     "eres": (PLAYER, "Lo que eres"), "pesa": (PLAYER, "Lo que te pesa"), "buscas": (PLAYER, "Lo que buscas"),
     "aspecto": (PLAYER, "Aspecto"),
     "quien": (PLAYER, "Quién es"),  # partidas de antes de los Definidores
+    # el reparto de aptitudes que eligió el jugador, si cambió el propuesto: sobrevive a «Otro mundo» y «Cambiar datos»
+    "aptitudes": (PLAYER, "Aptitudes elegidas"),
 }
+LINE_LISTS = {"aptitudes": " | "}  # listas de una línea con otro separador (las aptitudes llevan comas)
 WORLD_FIELDS = {"nombre": "Nombre", "situacion": "Situación", "amenaza_vigente": "Amenaza vigente",
                 "amenaza_acecho": "Amenaza al acecho", "estilo_nombres": "Estilo de nombres",
                 "objetivo": "Objetivo inicial", "motivo": "Motivo", "ubicacion": "Ubicación inicial",
@@ -58,6 +63,7 @@ WORLD_FIELDS = {"nombre": "Nombre", "situacion": "Situación", "amenaza_vigente"
                 "def_buscas": "Lo que buscas (propuesto)"}
 WORLD_LISTS = {"rostros": "Rostros", "localizaciones": "Lugares de la misión", "sentimientos": "Sentimientos propios",
                "tirada": "Tirada del mundo", "aptitudes": "Aptitudes del protagonista",
+               "aptitudes_ia": "Aptitudes propuestas por Fábula",
                "nombres_libres": "Nombres libres (para la gente nueva)"}
 
 
@@ -95,7 +101,8 @@ class Story:
     def save_setup(self, setup: dict) -> None:
         """Guarda tipo de historia, protagonista y (si lo hay) el mundo: setup["mundo"]."""
         self.folder.mkdir(parents=True, exist_ok=True)
-        value = lambda key: _one_line(", ".join(setup[key]) if isinstance(setup.get(key), list) else setup.get(key, ""))
+        value = lambda key: _one_line(LINE_LISTS.get(key, ", ").join(setup[key]) if isinstance(setup.get(key), list)
+                                      else setup.get(key, ""))
         lines = [f"# {STORY}", ""]
         for section in (STORY, PLAYER):
             if section == PLAYER:
@@ -117,8 +124,10 @@ class Story:
         empty = {"fields": {}, "items": []}
         setup = {key: sections.get(sec, empty)["fields"].get(label.lower(), "")
                  for key, (sec, label) in SETUP_FIELDS.items()}
-        for key in ("generos", "ambientacion", "trama"):
+        for key in ("generos", "ambientacion", "trama", "relaciones"):
             setup[key] = [g.strip() for g in setup[key].split(",") if g.strip()]
+        for key, sep in LINE_LISTS.items():
+            setup[key] = [g.strip() for g in setup[key].split(sep) if g.strip()]
         world = None
         if WORLD in sections:
             fields = sections[WORLD]["fields"]

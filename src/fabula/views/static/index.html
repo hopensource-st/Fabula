@@ -167,6 +167,9 @@
   .story label { display: grid; gap: 2px; }
   .story input[type="text"], .story select, .story textarea { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: var(--bg); color: var(--fg); min-height: auto; }
   .story .row { display: grid; grid-template-columns: 1fr auto; gap: 10px; }
+  .story .row:has(> :nth-child(3)) { grid-template-columns: minmax(0, 1fr) auto 6.5em; }
+  .story .row input { min-width: 0; width: 100%; box-sizing: border-box; }
+  .minor-note { color: var(--accent) !important; }
   .story small { color: var(--muted); font-size: 0.75rem; }
   #storyGo { padding: 10px 18px; justify-self: end; }
   .genres { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -198,6 +201,12 @@
   .aptitudes input, .spread input[type="text"] { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: var(--bg); color: var(--fg); min-width: 0; }
   .aptitudes input[type="number"] { width: 3.5em; }
   .spread label { display: grid; gap: 2px; }
+  .reroll-row { display: flex; gap: 6px; }
+  .reroll-row input { flex: 1; }
+  .reroll-row button { padding: 4px 10px; }
+  .rules { font-size: 0.875rem; }
+  .rules ul { margin: .3em 0; padding-left: 1.2em; }
+  .rules li { margin: .25em 0; }
   .points-left { color: var(--muted); }
   .points-left.wrong { color: var(--accent); font-weight: 600; }
   .world-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
@@ -347,12 +356,16 @@
       <div class="genres" id="duration"></div>
     </fieldset>
     <fieldset>
-      <legend>Fantasía <small>(ninguna: mundo realista · contenida: un solo elemento fantástico, con reglas y un precio)</small></legend>
+      <legend>Elementos fantásticos <small>(cuánta magia o cosas sobrenaturales hay; ninguna: mundo realista · contenida: un solo elemento, con reglas y un precio. Si eliges solo ambientaciones realistas, se pone en «ninguna»)</small></legend>
       <div class="genres" id="fantasy"></div>
     </fieldset>
     <label class="check"><input type="checkbox" id="mechanics" checked>
       <span>Con mecánicas de juego <small>(pruebas con cartas cuando te arriesgas; desmárcalo si solo quieres narración)</small></span>
     </label>
+    <details class="machine rules">
+      <summary>Cómo se juega con las cartas</summary>
+      <div data-rules></div>
+    </details>
     <label class="check" id="portraitsOption"><input type="checkbox" id="portraits" disabled>
       <span>Con retratos <small>(Fábula pinta a cada personaje como una carta de tarot; tarda unos segundos por retrato)</small></span>
     </label>
@@ -375,18 +388,24 @@
       <span>El protagonista puede morir <small>(si se llenan tus seis consecuencias, la historia acaba en un final dramático)</small></span>
     </label>
     <fieldset>
+      <legend>Relaciones <small>(lo que los personajes sienten por ti y Fábula sigue turno a turno; desmarca las que no quieras)</small></legend>
+      <div class="genres" id="relations"></div>
+    </fieldset>
+    <fieldset id="obsessionBox">
       <legend>Obsesión secreta <small>(alguien se obsesiona contigo y lo esconde; no sabrás quién)</small></legend>
       <div class="genres" id="obsession"></div>
     </fieldset>
     <label><span>Evitar</span>
       <input type="text" id="avoid" maxlength="300" placeholder="Temas que no quieres que aparezcan (opcional)">
     </label>
-    <div class="row">
+    <div class="row" id="interestRow">
       <label><span>Interés romántico</span>
         <input type="text" id="interest" maxlength="200" placeholder="Si hay romance: quién te atrae y qué dinámica (enemigos a amantes, guardián protector…)">
       </label>
       <label><span>Sus pronombres</span><select id="interestPron"><option value="">Da igual</option><option>ella</option><option>él</option><option>elle</option></select></label>
+      <label><span>Su edad</span><input type="text" id="interestAge" maxlength="40" placeholder="Opcional" autocomplete="off"></label>
     </div>
+    <small id="interestAgeNote" class="minor-note" hidden>El interés romántico tiene que ser una persona adulta.</small>
     <details class="machine">
       <summary>Diseña tú el mundo <small>(opcional: responde las que quieras y Fábula completa el resto)</small></summary>
       <label><span>¿Cómo está el mundo?</span><textarea id="wSituation" maxlength="300" rows="2" placeholder="La superficie está cubierta por mares de arena…"></textarea></label>
@@ -396,7 +415,9 @@
     <div class="row">
       <label><span>Nombre de tu personaje</span><input type="text" id="pcName" maxlength="60" required autocomplete="off"></label>
       <label><span>Pronombres</span><select id="pcPron"><option>ella</option><option>él</option><option>elle</option></select></label>
+      <label><span>Edad</span><input type="text" id="pcAge" maxlength="40" placeholder="Opcional" title="Aproximada: 12, unos 30, anciana…" autocomplete="off"></label>
     </div>
+    <small id="minorNote" class="minor-note" hidden>Menor de edad: la historia será para todos los públicos, sin romance ni obsesiones, y con más gente de su edad.</small>
     <label><span>Cómo es tu personaje</span>
       <textarea id="pcWho" maxlength="200" rows="2" placeholder="Lo que quieras: su aspecto, su carácter o su papel en la historia (la cartera que lee las cartas ajenas, una heredera arruinada, pelo rapado y mirada cansada…)"></textarea>
       <small>Opcional. El mundo y los demás personajes se crean acordes. Lo demás (lo que eres, lo que te pesa, lo que buscas y tu aspecto) lo completas después, junto al mundo.</small>
@@ -417,6 +438,7 @@
   <div id="influence" hidden></div>
   <form id="form">
     <textarea id="text" rows="3" placeholder="¿Qué haces? Escribe tu acción o lo que dices (Enter envía, Mayús+Enter salto de línea)" required></textarea>
+    <button type="button" class="ghost" id="rulesButton" title="Cómo se juega con las cartas" aria-label="Cómo se juega con las cartas" hidden>?</button>
     <button type="button" class="ghost" id="risk" title="Arriesgarte: una prueba con cartas" hidden>Arriesgar</button>
     <button id="send">Enviar</button>
   </form>
@@ -547,6 +569,22 @@
     oscuro: "Peligro y crueldad reales, con consecuencias. Decisiones con un precio terrible.",
   };
   const storyForm = $("story"), worldCard = $("worldCard");
+  // cómo se juega con las cartas (lo pidieron las primeras jugadoras): en el formulario y en el botón «?» de la partida
+  const RULES = [
+    "<b>Aptitudes.</b> Tu personaje tiene cuatro, una por palo: Ingenio (Espadas), Vigor (Bastos), Empatía (Copas) y Saber (Oros), con 4 puntos repartidos (de 0 a 3).",
+    "<b>Pruebas.</b> Cuando intentas algo arriesgado (o pulsas «Arriesgar»), Fábula decide con qué aptitud y cómo de difícil es. Robas tantas cartas como tus puntos en esa aptitud, más dos; el mundo roba 1, 2 o 3, según la dificultad, y juega la mejor.",
+    "<b>Tu jugada.</b> Eliges qué carta juegas, y el palo de la aptitud es el triunfo. Si la tuya es de triunfo y la del mundo no: éxito total. Si las dos lo son, o ninguna, y la tuya es igual o más alta (el As vale 11): éxito con complicación, y eliges pagar un precio o retirarte. Si no: fallo, y algo cambia a peor.",
+    "<b>Consecuencias.</b> Los fallos y los precios dejan marcas en seis casillas: dos leves, dos moderadas y dos graves. Las leves se curan en unos turnos o al cambiar de escena; las moderadas, al acabar la aventura; las graves, nunca. Si una te estorba en lo que intentas, robas una carta menos.",
+    "<b>Influencia.</b> Tres cartas que guardas entre pruebas y puedes jugar en lugar de las de tu mano. Se gastan al usarlas, y recuperas una cada vez que sufres una consecuencia.",
+    "<b>Clímax.</b> En el enfrentamiento final hay un reloj de 4 casillas: un éxito total llena 2 y uno con precio, 1. Al llenarlo, lo consigues.",
+    "<b>El tarot.</b> La tirada del mundo y la carta de cada paso de la aventura no se juegan: inspiran lo que pasa (del derecho, a favor; invertidas, en contra).",
+  ];
+  function rulesList() {  // textos fijos nuestros: pueden ir como HTML
+    const ul = document.createElement("ul");
+    ul.innerHTML = RULES.map((r) => "<li>" + r + "</li>").join("");
+    return ul;
+  }
+  document.querySelectorAll("[data-rules]").forEach((box) => box.replaceChildren(rulesList()));
   // lo de la tarjeta del mundo se busca dentro de ella: así funciona aunque no esté en la página en ese momento
   const inWorld = (id) => worldCard.querySelector("#" + id);
 
@@ -582,11 +620,24 @@
     const full = pickedSettings().length >= MAX_SETTINGS;
     storyForm.querySelectorAll('input[name="setting"]').forEach((i) => { i.disabled = full && !i.checked; });
   }
-  $("settings").addEventListener("change", limitSettings);
-  $("settingOther").addEventListener("input", limitSettings);
+  const REALISTIC = ["Histórica", "Contemporánea urbana", "Pueblo o vida rural", "Instituto o universidad", "Guerra"];
+  let fantasyTouched = false;  // si el jugador elige la fantasía a mano, ya no se cambia sola
+  $("fantasy").addEventListener("change", (e) => { if (e.isTrusted) fantasyTouched = true; });
+  function suggestFantasy() {
+    if (fantasyTouched) return;
+    const picked = pickedSettings(), realistic = picked.length && picked.every((s) => REALISTIC.includes(s));
+    const radio = storyForm.querySelector('input[name="fantasy"][value="' + (realistic ? "ninguna" : "contenida") + '"]');
+    radio.checked = true;
+  }
+  $("settings").addEventListener("change", () => { limitSettings(); suggestFantasy(); });
+  $("settingOther").addEventListener("input", () => { limitSettings(); suggestFantasy(); });
   chips($("rhythm"), "radio", "rhythm", ["tranquilo", "equilibrado", "trepidante"], ["equilibrado"]);
   chips($("duration"), "radio", "duration", ["corta", "media", "larga"], ["media"]);
   chips($("obsession"), "radio", "obsession", ["nunca", "a veces", "siempre"], ["a veces"]);
+  const RELATIONS = ["afinidad", "confianza", "atracción", "obsesión"];  // feelings.BASE
+  chips($("relations"), "checkbox", "relation", RELATIONS, RELATIONS);
+  const pickedRelations = () => [...storyForm.querySelectorAll('input[name="relation"]:checked')].map((i) => i.value);
+  $("relations").addEventListener("change", () => showAges());
 
   // en el orden en que se marcan: el primero de trama (Romance, Misterio…) da la estructura; el resto, hilos (plots.py)
   let genreOrder = [];
@@ -611,13 +662,59 @@
   function showStorySetup(keepAnswers = false) {
     // primero vuelve a la página: fuera de ella, $("…") no encuentra sus campos y todo lo demás fallaría
     log.replaceChildren(storyForm);  // el formulario va dentro del chat, como el primer mensaje del narrador
-    if (!keepAnswers) storyForm.reset();
+    if (!keepAnswers) { storyForm.reset(); fantasyTouched = false; }
     limitGenres();
     limitSettings();
     showRegister();
+    showAges();
     storyForm.hidden = false;
     form.hidden = true;  // no se escribe hasta que empieza la historia
     $("pcName").focus();
+  }
+
+  const MINOR_WORDS = ["niñ", "adolescen", "crío", "cría", "chaval", "pequeñ", "infan"];
+  function isMinor(age) {  // como world.is_minor
+    age = (age || "").toLowerCase();
+    const n = age.match(/[0-9]+/);
+    return n ? Number(n[0]) < 18 : MINOR_WORDS.some((w) => age.includes(w));
+  }
+  function showAges() {  // con protagonista menor, fuera el romance y la obsesión; el interés, siempre adulto
+    const minor = isMinor($("pcAge").value);
+    $("minorNote").hidden = !minor;
+    $("interestRow").hidden = minor;
+    // la obsesión secreta solo si se sigue la obsesión; con un menor, ni atracción ni obsesión
+    $("obsessionBox").hidden = minor || !pickedRelations().includes("obsesión");
+    storyForm.querySelectorAll('input[name="relation"]').forEach((i) => {
+      i.parentElement.hidden = minor && (i.value === "atracción" || i.value === "obsesión");
+    });
+    $("interestAgeNote").hidden = minor || !isMinor($("interestAge").value);
+  }
+  $("pcAge").addEventListener("input", showAges);
+  $("interestAge").addEventListener("input", showAges);
+
+  function fillStoryForm(s) {  // lo que se eligió en una partida que aún no ha empezado
+    if (!s) return;
+    const pick = (name, values) => storyForm.querySelectorAll('input[name="' + name + '"]').forEach((i) => {
+      i.checked = values.includes(i.value);
+    });
+    pick("genre", s.generos || []);
+    pick("relation", s.relaciones?.length ? s.relaciones : RELATIONS);
+    genreOrder = (s.generos || []).filter((g) => GENRES.includes(g));
+    $("genreOther").value = (s.generos || []).find((g) => !GENRES.includes(g)) || "";
+    pick("setting", s.ambientacion || []);
+    $("settingOther").value = (s.ambientacion || []).find((g) => !SETTINGS.includes(g)) || "";
+    for (const [name, key] of [["register", "registro"], ["intensity", "intensidad"], ["fantasy", "fantasia"],
+                               ["rhythm", "ritmo"], ["duration", "duracion"], ["obsession", "obsesion"]])
+      if (s[key]) pick(name, [s[key]]);
+    for (const [id, key] of [["tone", "tono"], ["avoid", "evitar"], ["interest", "interes"], ["interestPron", "interes_pronombres"],
+                             ["wSituation", "situacion"], ["wThreat", "amenaza_vigente"], ["wLurking", "amenaza_acecho"],
+                             ["pcName", "nombre"], ["pcPron", "pronombres"], ["pcAge", "edad"], ["pcWho", "quien"],
+                             ["interestAge", "interes_edad"]])
+      if (typeof s[key] === "string" && s[key]) $(id).value = s[key];
+    $("mechanics").checked = s.mecanicas !== "no";
+    $("death").checked = s.muerte === "sí";
+    fantasyTouched = true;
+    limitGenres(); limitSettings(); showRegister(); showAges();
   }
 
   storyForm.addEventListener("submit", async (e) => {
@@ -630,9 +727,11 @@
       ritmo: storyForm.querySelector('input[name="rhythm"]:checked')?.value || "equilibrado",
       duracion: storyForm.querySelector('input[name="duration"]:checked')?.value || "media",
       evitar: $("avoid").value.trim(), interes: $("interest").value.trim(), interes_pronombres: $("interestPron").value,
+      interes_edad: $("interestAge").value.trim(),
+      relaciones: pickedRelations(),
       situacion: $("wSituation").value.trim(), amenaza_vigente: $("wThreat").value.trim(),
       amenaza_acecho: $("wLurking").value.trim(),
-      nombre: $("pcName").value.trim(), pronombres: $("pcPron").value, quien: $("pcWho").value.trim(), mecanicas: $("mechanics").checked ? "sí" : "no",
+      nombre: $("pcName").value.trim(), pronombres: $("pcPron").value, edad: $("pcAge").value.trim(), quien: $("pcWho").value.trim(), mecanicas: $("mechanics").checked ? "sí" : "no",
       obsesion: storyForm.querySelector('input[name="obsession"]:checked')?.value || "a veces",
       muerte: $("death").checked ? "sí" : "no",
       imagenes: imagesReady && $("portraits").checked ? "sí" : $("ownPortraits").checked ? "propias" : "no",
@@ -640,6 +739,10 @@
     if (!setup.generos.length && !setup.ambientacion.length)
       return alert("Elige al menos una trama o una ambientación (o escribe la tuya).");
     if (!setup.nombre) return $("pcName").focus();
+    if (!setup.relaciones.length) return alert("Deja al menos una relación marcada.");
+    if (!setup.relaciones.includes("obsesión")) setup.obsesion = "nunca";
+    if (isMinor(setup.edad)) Object.assign(setup, { interes: "", interes_pronombres: "", interes_edad: "", obsesion: "nunca" });
+    else if (isMinor(setup.interes_edad)) return $("interestAge").focus();
     $("storyGo").disabled = true;
     try {
       if (currentId === null) currentId = (await (await api("POST", "/conversations")).json()).id;
@@ -795,11 +898,26 @@
       const label = el("label"), input = el("input");
       input.type = "text"; input.maxLength = 200; input.value = values[key] || ""; input.dataset.definer = key;
       input.placeholder = PLAYER_HINTS[key];
-      label.append(el("span", "label", title), input);
+      const again = el("button", "ghost", "↻"), row = el("span", "reroll-row");
+      again.type = "button"; again.title = "Otra propuesta de Fábula"; again.setAttribute("aria-label", "Otra propuesta para " + title);
+      again.onclick = async () => {
+        again.disabled = true;
+        try {
+          const r = await (await api("POST", "/conversations/" + currentId + "/player/reroll",
+                                     { campo: key, actual: input.value.trim() })).json();
+          input.value = r.texto;
+        } catch (err) {
+          alert("No se pudo pedir otra propuesta (" + err.message + ").");
+        } finally {
+          again.disabled = false;
+        }
+      };
+      row.append(input, again);
+      label.append(el("span", "label", title), row);
       return label;
     });
-    box.replaceChildren(el("h4", null, "Tu personaje"), el("small", null, "Fábula te propone quién eres según este mundo: cámbialo a tu gusto. "
-                                    + "Si pulsas «Otro mundo», lo que hayas cambiado se conserva."),
+    box.replaceChildren(el("h4", null, "Tu personaje"), el("small", null, "Fábula te propone quién eres según este mundo: cámbialo a tu gusto o pulsa ↻ para otra propuesta. "
+                                    + "Si pulsas «Otro mundo» o «Cambiar datos», lo que hayas cambiado se conserva."),
       grid, left, ...defs);
     count();
   }
@@ -814,29 +932,68 @@
     await api("PUT", "/conversations/" + currentId + "/player", body);
   }
 
-  async function createWorld() {
-    const buttons = [inWorld("worldBack"), inWorld("worldAgain"), inWorld("worldGo")];
-    buttons.forEach((b) => { b.disabled = true; });
+  const worldButtons = () => [inWorld("worldBack"), inWorld("worldAgain"), inWorld("worldGo")];
+  function waitWorld() {  // la tarjeta del mundo, con la barra de avance; devuelve el temporizador
+    worldButtons().forEach((b) => { b.disabled = true; });
     inWorld("worldSpread").hidden = true;
     inWorld("playerSheet").hidden = inWorld("worldFaces").hidden = true;
-    const timer = showWorldProgress();
-    try {
-      const result = await (await api("POST", "/conversations/" + currentId + "/world")).json();
-      inWorld("worldText").innerHTML = render(result.world || ("*" + result.error + "*"));
-      if (result.world) {
-        showSpread(result);
-        showPlayerSheet(result.ficha);
+    return showWorldProgress();
+  }
+  function showWorldResult(result, fresh) {  // fresh: recién creado (pinta los retratos); si no, se recupera al volver
+    inWorld("worldText").innerHTML = render(result.world || ("*" + result.error + "*"));
+    if (result.world) {
+      showSpread(result);
+      showPlayerSheet(result.ficha);
+      if (fresh) {
         portraitsOn = storyForm.querySelector("#portraits").checked && imagesReady;
         paintPortraits();
         if (storyForm.querySelector("#ownPortraits").checked) showWorldFaces();
       }
-      inWorld("worldGo").textContent = result.world ? "Empezar historia" : "Empezar sin mundo";
+    }
+    inWorld("worldGo").textContent = result.world ? "Empezar historia" : "Empezar sin mundo";
+    worldButtons().forEach((b) => { b.disabled = false; });
+  }
+
+  async function createWorld() {
+    const id = currentId, timer = waitWorld();
+    try {
+      const result = await (await api("POST", "/conversations/" + id + "/world")).json();
+      // si mientras tanto se ha cambiado de partida, el mundo queda guardado y se verá al volver a ella
+      if (currentId === id) showWorldResult(result, true);
     } catch (err) {
-      inWorld("worldText").innerHTML = render("*No se pudo crear el mundo (" + err.message + ").*");
-      inWorld("worldGo").textContent = "Empezar sin mundo";
+      if (currentId === id) showWorldResult({ error: "No se pudo crear el mundo (" + err.message + ")." }, true);
     } finally {
       clearInterval(timer);
-      buttons.forEach((b) => { b.disabled = false; });
+    }
+  }
+
+  // una partida sin empezar: su mundo ya creado, el que se está creando o, si no hay, el formulario relleno
+  async function showPending(id) {
+    let r = await (await api("GET", "/conversations/" + id + "/world")).json();
+    if (currentId !== id) return;
+    if (r.creando) {
+      log.replaceChildren(worldCard);
+      worldCard.hidden = false;
+      const timer = waitWorld();
+      try {
+        while (r.creando) {
+          await new Promise((done) => setTimeout(done, 3000));
+          if (currentId !== id) return;
+          r = await (await api("GET", "/conversations/" + id + "/world")).json();
+        }
+      } finally {
+        clearInterval(timer);
+      }
+      if (currentId !== id) return;
+    }
+    if (r.world) {
+      log.replaceChildren(worldCard);
+      worldCard.hidden = false;
+      form.hidden = true;
+      showWorldResult(r, false);
+    } else {
+      showStorySetup();
+      fillStoryForm(r.setup);
     }
   }
 
@@ -844,7 +1001,17 @@
     try { await savePlayerSheet(); } catch { /* sin guardar, el mundo nuevo propone tu personaje de cero */ }
     createWorld();
   };
-  inWorld("worldBack").onclick = () => { worldCard.remove(); showStorySetup(true); };
+  inWorld("worldBack").onclick = async () => {
+    try { await savePlayerSheet(); } catch { /* sin guardar, se pierde solo lo cambiado en «Tu personaje» */ }
+    const id = currentId;
+    // lo guardado, no lo que haya en el formulario: si se ha pasado por otra partida, el formulario es de aquella
+    let saved = {};
+    try { saved = await (await api("GET", "/conversations/" + id + "/world")).json(); } catch { /* formulario vacío */ }
+    if (currentId !== id) return;
+    worldCard.remove();
+    showStorySetup();
+    fillStoryForm(saved.setup);
+  };
   inWorld("worldGo").onclick = async () => {
     try { await savePlayerSheet(); }
     catch (err) { return alert("No se pudo guardar tu personaje (" + err.message + ")."); }
@@ -877,7 +1044,7 @@
     currentId = id;
     log.replaceChildren();
     hideTrial();
-    if (conv.messages.length) form.hidden = false; else showStorySetup();  // partida sin empezar o reiniciada
+    if (conv.messages.length) form.hidden = false; else showPending(id);  // partida sin empezar o reiniciada
     setMechanics(conv.mecanicas);
     goal = conv.objetivo || "";
     hurts = (conv.consecuencias || []);
@@ -1118,7 +1285,19 @@
   const trialBox = $("trial");
   let mechanics = false;
   let influence = [];
-  function setMechanics(on) { mechanics = !!on; $("risk").hidden = !mechanics; showInfluence(influence); }
+  function setMechanics(on) {
+    mechanics = !!on;
+    $("risk").hidden = $("rulesButton").hidden = !mechanics;
+    showInfluence(influence);
+  }
+  $("rulesButton").onclick = () => {  // la ayuda de las cartas, como un mensaje más del chat (otra vez: se quita)
+    const old = log.querySelector(".rules-note");
+    if (old) return old.remove();
+    const note = el("div", "msg assistant story rules rules-note");
+    note.append(el("h4", null, "Cómo se juega con las cartas"), rulesList());
+    log.append(note);
+    note.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
   let goal = "", hurts = [], clock = null, progress = null, ended = false;  // hurts: las seis casillas (null si libre)
   function showGoal(text) { goal = text || ""; showInfluence(influence); }
   // encima de la caja de escribir: tu objetivo ahora y tus cartas de Influencia (con su nombre al pasar por encima)
@@ -1514,7 +1693,7 @@
 
   function characterCard(c) {
     const h = el("h3", null, c.nombre);
-    if (c.papel) h.append(el("span", "badge", c.papel));
+    for (const role of c.papeles || (c.papel ? [c.papel] : [])) h.append(el("span", "badge", role));  // una etiqueta por papel
     if (c.pronombres) h.append(el("span", "badge", c.pronombres));
     if (c.en_escena) h.append(el("span", "badge scene", "En escena"));
     const [last, ...older] = c.pensamientos;

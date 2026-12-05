@@ -212,7 +212,7 @@ ARIA = {"generos": ["Fantasía oscura", "Dark romance"], "tono": "lento y opresi
         "evitar": "arañas", "mecanicas": "sí", "obsesion": "nunca", "fantasia": "contenida", "situacion": "", "amenaza_vigente": "", "amenaza_acecho": "", "interes": "", "interes_pronombres": "", "muerte": "no", "imagenes": "no", "trama": [], "ritmo": "equilibrado", "duracion": "",
         "ambientacion": [], "registro": "", "tramas_libres": {},
         "nombre": "Aria", "pronombres": "ella", "eres": "ladrona que huye de su gremio", "pesa": "", "buscas": "",
-        "aspecto": "pelo rapado", "quien": ""}
+        "aspecto": "pelo rapado", "quien": "", "edad": "", "aptitudes": [], "interes_edad": "", "relaciones": []}
 
 
 def test_la_historia_elegida_llega_al_narrador_en_cada_turno(tmp_path):
@@ -638,14 +638,15 @@ def test_sentimientos_iniciales_cambios_obsesivo_secreto_y_subtexto(tmp_path):
     bram = {"nombre": "Bram", "quien": "", "quiere": "", "hacia_ti": {"afinidad": "-"}}
     client = FeelingsClient([analysis(presentes=[nela, bram]), analysis(presentes=[nela, bram])])
     controller, _ = make(tmp_path, client)
-    controller.rng.choice = lambda faces: next(f for f in faces if f["nombre"] == "Nela")  # el azar elige a Nela
+    # el azar elige a Nela de obsesiva (y, para el interés romántico, lo primero que haya)
+    controller.rng.choice = lambda xs: next((f for f in xs if isinstance(f, dict) and f["nombre"] == "Nela"), xs[0])
     conv = controller.create()
     controller.start_story(conv.id, ARIA | {"obsesion": "siempre"})  # «siempre»: hay un obsesivo secreto seguro
     controller.create_world(conv.id)
     story = controller.story(conv.id)
     book = {c.name: c for c in story.characters.all()}
-    assert book["Nela"].feelings == {"afinidad": 4.5, "confianza": 2.5, "atracción": 4.0, "obsesión": 1.0,
-                                     "miedo": 1.0, "lealtad": 1.0}  # interés romántico y, además, obsesiva en secreto
+    assert book["Nela"].feelings == {"afinidad": 4.5, "confianza": 2.5, "atracción": 4.0, "obsesión": 4.0,
+                                     "miedo": 1.0, "lealtad": 1.0}  # interés romántico y, además, obsesiva en secreto (ya se le nota)
     assert book["Bram"].sections["Aparenta"] == "amable con todos"
     assert story.load_state()["obsesivos"] == ["Nela"]
 
@@ -653,9 +654,9 @@ def test_sentimientos_iniciales_cambios_obsesivo_secreto_y_subtexto(tmp_path):
     shown = play(controller, conv.id, "Le regalo a Nela mi capa")["emociones"]  # para los bocadillos de la página
     assert shown["Bram"] == [{"sentimiento": "afinidad", "sube": False, "oculto": False}]
     assert {"sentimiento": "confianza", "sube": False, "oculto": False} in shown["Nela"]
-    assert {"sentimiento": "obsesión", "sube": True, "oculto": True} in shown["Nela"]  # la página la tapa sin spoilers
+    assert all(e["sentimiento"] != "obsesión" for e in shown["Nela"])  # sube medio punto, sin cambiar de tramo
     nela_now = CharacterBook.find("Nela", story.characters.all())
-    assert nela_now.feelings == {"afinidad": 5.5, "confianza": 1.5, "atracción": 4.0, "obsesión": 2.0,
+    assert nela_now.feelings == {"afinidad": 5.5, "confianza": 1.5, "atracción": 4.0, "obsesión": 5.0,
                                  "miedo": 2.0, "lealtad": 1.0}  # medio punto por turno; la obsesión sube sola
     assert CharacterBook.find("Bram", story.characters.all()).feelings["afinidad"] == 3.5
 
@@ -663,7 +664,7 @@ def test_sentimientos_iniciales_cambios_obsesivo_secreto_y_subtexto(tmp_path):
     scene = client.received[-3].content
     assert "Aparenta: amable con todos" in scene and "recela de ti" in scene  # palabras, no números
     assert "5.5" not in scene and "obsesión (cierta" not in scene
-    assert "Oculta: obsesión (una atención excesiva): Lo disimula bien" in scene and "miedo (poco)" in scene
+    assert "Oculta: obsesión (fijación clara): Le cuesta disimular" in scene and "miedo (poco)" in scene
 
     panel = {c["nombre"]: c for c in controller.sheets(conv.id)["personajes"]}
     names = [f["nombre"] for f in panel["Nela"]["sentimientos"]]
@@ -1077,14 +1078,14 @@ def test_las_leves_tambien_se_curan_al_cambiar_de_paso(tmp_path):
     client = WorldClient([analysis() | {"paso_cumplido": True}] * 5)
     controller, store = make(tmp_path, client)
     conv = controller.create()
-    controller.start_story(conv.id, ARIA | {"mecanicas": "no"})
+    controller.start_story(conv.id, ARIA | {"mecanicas": "no", "ritmo": "trepidante"})
     controller.create_world(conv.id)
     story = controller.story(conv.id)
     hurt = {"gravedad": "leve", "tipo": "física", "texto": "un tobillo torcido", "turno": 1}
     story.save_state(story.load_state() | {"consecuencias": [hurt] + [None] * 5, "paso": 1, "turnos_en_paso": 0})
     play(controller, conv.id, "uno")
     assert story.load_state()["consecuencias"][0] is not None
-    play(controller, conv.id, "dos")  # el paso se cumple (con su mínimo de turnos): cambia la escena y se cura
+    play(controller, conv.id, "dos")  # el paso se cumple (con su mínimo de turnos, 2 si es trepidante): cambia la escena y se cura
     assert story.load_state()["paso"] == 2 and story.load_state()["consecuencias"][0] is None
 
 
@@ -1161,3 +1162,131 @@ def test_la_descripcion_del_protagonista_guia_el_mundo_y_su_retrato(tmp_path):
     assert setup["quien"] == who  # se guarda en historia.md
     assert controller._protagonist(setup).sections["Aspecto"] == who  # sin aspecto en la ficha, su retrato la usa
     assert who in controller._setup_message(controller.story(conv.id)).content  # y el narrador la tiene presente
+
+
+# --- lo que salió de la primera prueba con amigas (diciembre de 2026) ---
+
+def test_volver_a_una_partida_sin_empezar_ensena_su_mundo(tmp_path):
+    controller, _ = make(tmp_path, WorldClient([]))
+    conv = controller.create()
+    controller.start_story(conv.id, ARIA)
+    assert controller.world_preview(conv.id)["setup"]["nombre"] == "Aria"  # sin mundo: para rellenar el formulario
+    created = controller.create_world(conv.id)
+    again = controller.world_preview(conv.id)  # p. ej. tras crear otra partida mientras se generaba
+    assert again["world"] == created["world"] and again["tirada"] == created["tirada"]
+    assert again["ficha"] == created["ficha"] and again["prologo"] == created["prologo"]
+    controller.world_progress[conv.id] = 10
+    assert controller.world_preview(conv.id) == {"creando": True}
+
+
+def test_el_reparto_del_jugador_sobrevive_a_otro_mundo_y_a_cambiar_datos(tmp_path):
+    controller, _ = make(tmp_path, WorldClient([]))
+    conv = controller.create()
+    controller.start_story(conv.id, ARIA)
+    controller.create_world(conv.id)
+    proposed = [a["puntos"] for a in controller.create_world(conv.id)["ficha"]["aptitudes"]]
+    mine = [3, 1, 0, 0] if proposed != [3, 1, 0, 0] else [0, 0, 1, 3]
+    assert controller.save_player(conv.id, mine, ["", "", "", ""], {"eres": "cartera curiosa"})
+    assert [a["puntos"] for a in controller.create_world(conv.id)["ficha"]["aptitudes"]] == mine  # «Otro mundo»
+    controller.start_story(conv.id, ARIA | {"eres": ""})  # «Cambiar datos»
+    sheet = controller.create_world(conv.id)["ficha"]
+    assert [a["puntos"] for a in sheet["aptitudes"]] == mine and sheet["definidores"]["eres"] == "cartera curiosa"
+
+
+def test_otra_propuesta_para_un_campo_del_personaje(tmp_path):
+    class RerollClient(WorldClient):
+        def chat_json(self, messages, schema, temperature=0, max_tokens=500):
+            if "Ayudas a crear el protagonista" in messages[0].content:
+                self.reroll_prompt = messages[0].content
+                return {"texto": "Remiendo redes y oigo lo que el puerto calla."}
+            return super().chat_json(messages, schema, temperature, max_tokens)
+
+    client = RerollClient([])
+    controller, _ = make(tmp_path, client)
+    conv = controller.create()
+    controller.start_story(conv.id, ARIA)
+    assert controller.reroll_player(conv.id, "eres", "ladrona") is None  # sin mundo, nada
+    controller.create_world(conv.id)
+    assert controller.reroll_player(conv.id, "eres", "ladrona") == "Remiendo redes y oigo lo que el puerto calla."
+    assert "distinto de esto: ladrona" in client.reroll_prompt and "oficio o su don" in client.reroll_prompt
+
+
+def test_con_un_protagonista_menor_no_hay_romance_ni_obsesion(tmp_path):
+    from fabula.models.world import is_minor, wants_romance
+    assert is_minor({"edad": "11"}) and is_minor({"edad": "una niña"}) and not is_minor({"edad": "unos 30"})
+    assert not is_minor({}) and not wants_romance(ARIA | {"edad": "12"}) and wants_romance(ARIA)
+    client = WorldClient([])
+    controller, _ = make(tmp_path, client)
+    conv = controller.create()
+    controller.start_story(conv.id, ARIA | {"edad": "10", "obsesion": "siempre"})
+    controller.create_world(conv.id)
+    assert "menor de edad" in client.world_prompt and "Edad: 10" in client.world_prompt
+    assert "interes_romantico" not in client.world_schema["properties"]
+    assert "obsesivos" not in controller.story(conv.id).load_state()
+
+
+def test_quien_es_el_interes_romantico_lo_sortea_python(tmp_path):
+    from fabula.models.world import romance_rule
+    assert "alguien nuevo" in romance_rule("", "nuevo")
+    assert "Es el rostro_acecho: usa exactamente su mismo nombre" in romance_rule("", "rostro_acecho")
+    client = WorldClient([])
+    controller, _ = make(tmp_path, client)
+    controller.rng.choice = lambda xs: "rostro_cambia" if "nuevo" in xs else xs[0]
+    conv = controller.create()
+    controller.start_story(conv.id, ARIA)
+    controller.create_world(conv.id)
+    assert "Es el rostro_cambia" in client.world_prompt
+
+
+def test_la_edad_del_interes_romantico_y_siempre_adulto(tmp_path):
+    client = WorldClient([])
+    controller, _ = make(tmp_path, client)
+    conv = controller.create()
+    controller.start_story(conv.id, ARIA | {"interes_edad": "unos 40"})
+    controller.create_world(conv.id)
+    assert "edad aproximada: unos 40" in client.world_prompt and "siempre adulto" in client.world_prompt
+    controller.start_story(conv.id, ARIA | {"interes_edad": "16"})  # un menor no puede ser interés romántico
+    controller.create_world(conv.id)
+    assert "edad aproximada: 16" not in client.world_prompt
+
+
+def test_el_obsesivo_deja_senales_aunque_no_este_en_escena(tmp_path):
+    client = WorldClient([analysis()])
+    controller, _ = make(tmp_path, client)
+    conv = controller.create()
+    controller.start_story(conv.id, ARIA | {"obsesion": "siempre"})
+    controller.create_world(conv.id)
+    story = controller.story(conv.id)
+    lurker = story.load_state()["obsesivos"][0]
+    controller.rng.random = lambda: 0.0  # el azar dice que hoy se nota
+    scene = controller._scene_message(story, story.load_state() | {"presentes": []}, "Miro el mar").content
+    assert f"{lurker} no está en escena, pero se nota su atención" in scene
+
+
+def test_el_jugador_elige_las_relaciones_que_se_siguen(tmp_path):
+    from fabula.models.world import relations
+    assert relations({}) == ["afinidad", "confianza", "atracción", "obsesión"]  # partidas de antes: todas
+    assert relations({"relaciones": ["obsesión", "afinidad"]}) == ["afinidad", "obsesión"]
+    assert relations({"relaciones": ["afinidad", "atracción", "obsesión"], "edad": "12"}) == ["afinidad"]
+    client = WorldClient([analysis()])
+    controller, _ = make(tmp_path, client)
+    conv = controller.create()
+    controller.start_story(conv.id, ARIA | {"relaciones": ["afinidad", "confianza"], "obsesion": "siempre"})
+    controller.create_world(conv.id)
+    story = controller.story(conv.id)
+    assert story.load_setup()["relaciones"] == ["afinidad", "confianza"]
+    assert "obsesivos" not in story.load_state()  # sin obsesión marcada, nunca hay obsesivo secreto
+    for c in story.characters.all():
+        assert not {"atracción", "obsesión"} & set(c.feelings)
+
+
+def test_los_papeles_se_ensenan_como_etiquetas_separadas(tmp_path):
+    from fabula.models.world import parse, public_view, role_tags
+    assert role_tags("rival amable: tiene sus razones y interés romántico") == ["rival amable: tiene sus razones",
+                                                                                "interés romántico"]
+    assert role_tags("sospechoso") == ["sospechoso"] and role_tags("") == []
+    romance = {"nombre": "Bram", "quien": "herrero", "quiere": "", "oculta": "", "aspecto": "alto"}
+    world, faces = parse(WORLD_JSON | {"interes_romantico": romance})
+    shown = public_view(world, faces)
+    assert "*intenta cambiar las cosas frente a la amenaza vigente* · *interés romántico*" in shown
+    assert "vigente y interés romántico" not in shown

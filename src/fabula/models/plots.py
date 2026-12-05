@@ -92,7 +92,7 @@ PLOTS = {
                   "Bastos": "un percance torpe que le deja en evidencia",
                   "Copas": "el interés romántico se enfría, se aleja o siente celos",
                   "Oros": "alguien os ve juntos, o se pierde algo que importaba"},
-        "cierre": "una mirada que espera respuesta, una confesión a medias, alguien que os interrumpe",
+        "cierre": "una mirada que espera respuesta, una confesión a medias, una pregunta que se queda en el aire",
         "hilo": "un momento con {romance} que acerque o tense el vínculo",
         "extraño": "algo de {romance} que no cuadra: una ausencia, una carta, alguien de su pasado",
         "enlace": ("Lo que no sabías", "Lo que no cuadraba y lo que os separa resultan estar unidos; asoma lo que os obligará a elegir: {acecho} Aún no estalla."),

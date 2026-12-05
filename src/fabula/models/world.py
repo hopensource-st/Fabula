@@ -10,6 +10,7 @@ Para que no salga siempre lo mismo (los modelos pequeños tiran de tópicos):
 - se prohíben los nombres y palabras más gastados por las IA (BANNED_NAMES, BANNED_WORDS).
 """
 import inspect
+import random
 import re
 
 from fabula.models.conversation import Message
@@ -88,7 +89,7 @@ def face_name(world: dict, roles: dict[str, str], key: str) -> str:
 def places_rule(setup: dict, count: int, roles: dict[str, str], new: str = "", start: int = 0) -> str:
     """Qué lugares pedir: sin duración, 3 para la misión; con duración, uno por mini-misión, cada uno ligado a su rostro."""
     goals = f"objetivo (qué hay que conseguir allí: {plots.main(setup)['objetivos']})"
-    text = (f"{count} lugares{new} para la misión, en orden, con nombre, descripcion sensorial (menos de 15 palabras) "
+    text = (f"{count} lugares{new} para la misión, en orden, con nombre, descripcion visual (menos de 15 palabras) "
             f"y {goals}.")
     duration = setup.get("duracion")
     if duration not in DURATIONS:
@@ -150,7 +151,7 @@ EL TIPO DE HISTORIA MARCA EL TONO Y LA ESCALA, por encima de todo lo demás. {sc
 Concreto y sin grandilocuencia: ni metáforas hechas realidad (lágrimas, esperanza, almas o recuerdos convertidos \
 en cosas), ni profecías, ni elegidos. Las amenazas y los rostros tienen motivos humanos, a la escala de la historia.
 Protagonista: {player}.
-{answers}{cards}
+{minor}{answers}{cards}
 Devuelve solo JSON:
 - nombre: nombre propio inventado del mundo o la región (una o dos palabras; que no empiece por V).
 - situacion: cómo está el mundo ahora y por qué (2 frases). No menciones géneros, tono ni al protagonista.
@@ -233,11 +234,22 @@ FANTASY = {
     "desbordante": "Fantasía libre y extraña, pero coherente: cada maravilla tiene reglas y consecuencias concretas.",
 }
 
+# Quién es el interés romántico lo sortea Python: si lo decidía el modelo, casi siempre lo fundía con el rival o el
+# adversario («Rival amable», «Rival cercano»), aunque el jugador pidiera un amigo de la infancia protector
+ROMANCE_SLOTS = ("nuevo", "rostro_cambia", "rostro_acecho", "rostro_aprovecha")
 ROMANCE_RULE = ("- interes_romantico: un personaje romanceable diseñado para el protagonista{pref}: atractivo y complejo, "
-                "no perfecto. Si no se dice otra cosa, de una edad parecida a la del protagonista (adulto joven si "
-                "no se sabe). Puede ser alguien nuevo o uno de los rostros: si es un rostro, usa exactamente su mismo "
-                "nombre y diséñalo como una sola persona con los dos papeles a la vez (que su quien, quiere y oculta "
-                "encajen con ambos).\n")
+                "no perfecto, y siempre adulto. Si el jugador ha descrito cómo es o qué dinámica quiere, eso manda: su carácter y su "
+                "relación con el protagonista salen de ahí, y su papel en la trama se adapta a ello. Si no se dice otra "
+                "cosa, de una edad parecida a la del protagonista (adulto joven si no se sabe). {slot}\n")
+ROMANCE_SLOT = {"nuevo": "Es alguien nuevo, distinto de los tres rostros.",
+                "rostro": "Es el {key}: usa exactamente su mismo nombre y diséñalo como una sola persona con los dos "
+                          "papeles a la vez (que su quien, quiere y oculta encajen con ambos)."}
+
+
+def romance_rule(pref: str, slot: str) -> str:
+    """La línea del interés romántico, con quién es según el sorteo (ver ROMANCE_SLOTS)."""
+    return ROMANCE_RULE.format(pref=pref, slot=ROMANCE_SLOT["nuevo"] if slot == "nuevo"
+                               else ROMANCE_SLOT["rostro"].format(key=slot))
 
 
 def kinds(setup: dict) -> str:
@@ -251,7 +263,30 @@ def story_text(setup: dict) -> str:
                      setup.get("registro", "")]).lower()
 
 
+# Edad del protagonista (opcional, con sus palabras: «12», «unos 30», «niña»). Menor: historia para todos los públicos
+MINOR_WORDS = ("niñ", "adolescen", "crío", "cría", "chaval", "pequeñ", "infan")
+MINOR_RULE = ("El protagonista es menor de edad: historia apta para todos los públicos, sin romance, sensualidad ni "
+              "violencia explícita. Su mundo es el de su edad: al menos dos rostros son de una edad parecida (amigos, "
+              "hermanos, rivales del colegio o del barrio) y los adultos tienen un papel secundario.")
+
+
+def relations(setup: dict) -> list[str]:
+    """Las relaciones de base que se siguen en esta partida (afinidad, confianza, atracción, obsesión), en su orden.
+    Las elige el jugador; sin elegir (partidas de antes), todas. Con un protagonista menor, ni atracción ni obsesión."""
+    chosen = [r for r in BASE_FEELINGS if r in (setup.get("relaciones") or BASE_FEELINGS)]
+    return [r for r in chosen if not (is_minor(setup) and r in ("atracción", "obsesión"))]
+
+
+def is_minor(setup: dict) -> bool:
+    age = str(setup.get("edad", "")).lower()
+    if m := re.search(r"\d+", age):
+        return int(m[0]) < 18
+    return any(w in age for w in MINOR_WORDS)
+
+
 def wants_romance(setup: dict) -> bool:
+    if is_minor(setup):
+        return False
     text = " ".join(setup.get("generos") or []) + " " + setup.get("tono", "") + " " + setup.get("interes", "")
     return ("romance" in text.lower() or "romántic" in text.lower() or bool(setup.get("interes"))
             or bool(setup.get("interes_pronombres")))
@@ -285,6 +320,8 @@ def definers(setup: dict) -> dict[str, str]:
 def player_line(setup: dict) -> str:
     """«Aria. Lo que eres: …. Aspecto: …» con lo que haya (para el creador de mundos y el narrador)."""
     parts = [setup.get("nombre", "")]
+    if setup.get("edad"):
+        parts.append(f"Edad: {setup['edad']}")
     if setup.get("quien"):  # cómo es, con las palabras del jugador (en el formulario; antes, en vez de los Definidores)
         parts.append(setup["quien"])
     parts += [f"{DEFINERS[k]}: {v}" for k, v in definers(setup).items() if v]
@@ -459,6 +496,14 @@ def _merge_same_person(faces: list[dict]) -> list[dict]:
     return list(merged.values())
 
 
+def role_tags(role: str) -> list[str]:
+    """Los papeles de un personaje por separado, para enseñarlos como etiquetas: «rival amable: … y interés
+    romántico» → ["rival amable: …", "interés romántico"]. Se guardan juntos porque el código reconoce al
+    interés romántico por ese final."""
+    tail = " y " + ROMANCE_ROLE[1]
+    return [role.removesuffix(tail), ROMANCE_ROLE[1]] if role.endswith(tail) else [role] if role else []
+
+
 def _similar(a: str, b: str) -> bool:
     words_a, words_b = set(re.findall(r"\w{4,}", a.lower())), set(re.findall(r"\w{4,}", b.lower()))
     return bool(words_a and words_b) and len(words_a & words_b) >= 0.6 * min(len(words_a), len(words_b))
@@ -490,6 +535,7 @@ def parse(data: dict, roles: dict[str, str] = ROLES) -> tuple[dict, list[dict]]:
         "nombres_libres": _spare_names(data.get("nombres_libres"), faces),
         "tirada": [],  # la pone quien sacó las cartas (ver generate)
         "aptitudes": _aptitudes(data.get("aptitudes")),
+        "aptitudes_ia": [],  # el reparto que propuso Fábula, para saber si el jugador lo cambia (ver generate)
         # Definidores que propone la IA: solo cuentan los que el jugador dejó vacíos (ver definers)
         **{f"def_{k}": _text((data.get("definidores") or {}).get(k, "") if isinstance(data.get("definidores"), dict)
                              else "", 30) for k in DEFINERS},
@@ -507,7 +553,7 @@ def _progress(client, on_progress) -> dict:
 
 
 def generate(client, setup: dict, spread: list[dict] = (), used: list[str] = (),
-             on_progress=None) -> tuple[dict, list[dict]]:
+             on_progress=None, rng=random) -> tuple[dict, list[dict]]:
     """Crea un mundo nuevo para la historia. `spread`: la tirada, [{"posicion", "carta", "invertida"}];
     `used`: nombres de otras partidas que no debe repetir.
     Lanza OSError si Ollama falla y ValueError si no responde JSON."""
@@ -517,6 +563,8 @@ def generate(client, setup: dict, spread: list[dict] = (), used: list[str] = (),
         ("amenaza_acecho", "Amenaza al acecho")) if setup.get(key)]
     romance = wants_romance(setup)
     pref = f" ({setup['interes']})" if setup.get("interes") else ""
+    if setup.get("interes_edad") and not is_minor({"edad": setup["interes_edad"]}):  # siempre adulto
+        pref += f"; edad aproximada: {setup['interes_edad']}"
     if setup.get("interes_pronombres"):  # como el protagonista: el género lo elige el jugador
         pref += (f"; sus pronombres son «{setup['interes_pronombres']}»: concuerda el género gramatical en todo "
                  "lo que escribas de este personaje")
@@ -527,11 +575,11 @@ def generate(client, setup: dict, spread: list[dict] = (), used: list[str] = (),
     prompt = PROMPT.format(
         genres=kinds(setup), tone=tone,
         fantasy=FANTASY.get(setup.get("fantasia"), FANTASY["contenida"]),
-        player=player, scale=scale_rule(setup),
+        player=player, scale=scale_rule(setup), minor=MINOR_RULE + "\n" if is_minor(setup) else "",
         answers=("Ideas del jugador (respétalas y complétalas):\n" + "\n".join(answers) + "\n") if answers else "",
         cards=(CARDS_RULE + "\n".join(f"- {c['posicion']}: {label(c['carta'], c['invertida'])}" for c in spread) + "\n")
         if spread else "",
-        romance=ROMANCE_RULE.format(pref=pref) if romance else "",
+        romance=romance_rule(pref, rng.choice(ROMANCE_SLOTS)) if romance else "",
         banned=", ".join(BANNED_NAMES), banned_words=", ".join(BANNED_WORDS), language=LANGUAGE,
         used=(" Tampoco repitas, ni con variantes parecidas, nombres de otras historias: " + ", ".join(used) + ".")
         if used else "", spare=SPARE_NAMES, places=places_rule(setup, first_places(setup), plots.main(setup)["roles"]),
@@ -542,6 +590,7 @@ def generate(client, setup: dict, spread: list[dict] = (), used: list[str] = (),
     if not isinstance(data, dict):
         raise ValueError("la respuesta no es un objeto JSON")
     world, faces = parse(data, plots.main(setup)["roles"])
+    world["aptitudes_ia"] = world["aptitudes"]
     world["localizaciones"] = world["localizaciones"][:first_places(setup)]
     readings = data.get("lecturas") if isinstance(data.get("lecturas"), dict) else {}
     world["lecturas"] = {c["posicion"]: _text(readings.get(c["posicion"], ""), 30) for c in spread}
@@ -561,6 +610,39 @@ def tone_line(setup: dict) -> str:
         if setup.get("intensidad") in INTENSITY else "",
         f"Evita por completo: {setup['evitar']}." if setup.get("evitar") else "",
     ]))
+
+
+# --- otra propuesta para un campo de «Tu personaje» (botón ↻ de la vista previa del mundo) ---
+
+REROLL_HINTS = {
+    "eres": "lo que eres: su oficio o su don, en una frase corta en primera persona con dos caras (lo que le ayuda "
+            "también le complica)",
+    "pesa": "lo que te pesa: su pasado o su herida, en una frase corta en primera persona con dos caras",
+    "buscas": "lo que buscas: su deseo, en una frase corta en primera persona con dos caras",
+    "aspecto": "su aspecto: complexión, pelo y rostro, ropa completa y un rasgo reconocible, en menos de 30 palabras",
+}
+REROLL_PROMPT = """Ayudas a crear el protagonista de una historia interactiva.
+Tipo de historia: {genres}. {tone}
+{world}
+Protagonista: {player}.
+Propón {hint}. Que encaje con el mundo y con lo demás del protagonista, y que sea claramente distinto de esto: \
+{current}. Devuelve solo JSON con texto.
+{language}
+"""
+
+
+def reroll_player(client, setup: dict, key: str, current: str = "") -> str:
+    """Otra propuesta para un Definidor o el aspecto. Lanza OSError si la IA falla y ValueError si no es JSON."""
+    prompt = REROLL_PROMPT.format(genres=kinds(setup), tone=tone_line(setup),
+                                  world=narrator_view(setup["mundo"]) if setup.get("mundo") else "",
+                                  player=player_line(setup), hint=REROLL_HINTS[key],
+                                  current=current or "(nada)", language=LANGUAGE)
+    data = client.chat_json([Message("user", prompt)], {"type": "object", "properties": {"texto": _TEXT},
+                                                        "required": ["texto"]}, temperature=1.0, max_tokens=150)
+    text = _text(data.get("texto", "") if isinstance(data, dict) else "", 40)
+    if not text:
+        raise ValueError("la respuesta llegó vacía")
+    return text
 
 
 # --- la siguiente aventura: mismo mundo y mismos personajes, con lo que ha cambiado ---
@@ -703,7 +785,8 @@ def public_view(world: dict, faces: list[dict], names: dict[str, str] = POSITION
              f"**{names['amenaza_acecho']}:** {world['amenaza_acecho']}", "", "**Rostros**"]
     for p in faces:
         extra = f" *{p['choque']}*" if p.get("choque") else ""
-        lines.append(f"- **{p['nombre']}**, {p['papel']}: {p.get('quien', '')}{extra}")
+        tags = " · ".join(f"*{t}*" for t in role_tags(p["papel"]))
+        lines.append(f"- **{p['nombre']}** ({tags}): {p.get('quien', '')}{extra}")
     lines += ["", f"**Empiezas en** {world['ubicacion'].rstrip('. ')}: {world['objetivo']}", "",
               f"**Misión:** {world['mision']}", "",
               "**Lugares de la misión:** " + ", ".join(_place_names(world)), "",

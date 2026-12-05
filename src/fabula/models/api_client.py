@@ -94,7 +94,12 @@ class ApiClient:
             data = json.load(resp)
         choice = data["choices"][0]
         if choice.get("finish_reason") == "length":
-            raise ValueError("la respuesta se cortó a medias")
+            # los modelos que razonan antes de responder (deepseek-v4-pro) gastan el tope pensando: otra vez, sin tope
+            body.pop("max_tokens")
+            with self._request("/chat/completions", body, timeout=300) as resp:
+                choice = json.load(resp)["choices"][0]
+            if choice.get("finish_reason") == "length":
+                raise ValueError("la respuesta se cortó a medias")
         return parse_json(choice["message"].get("content") or "")
 
     def stream_chat(self, messages: list[Message]) -> Iterator[str]:
