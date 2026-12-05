@@ -1747,6 +1747,13 @@
       portrait.append(own);
     } else {
       portrait = el("div", "own-portrait");
+      if (portraitsOn) {  // sin retrato (la tanda falló, o es nuevo): que se pueda pintar con la IA
+        const paint = el("button", "ghost repaint", "Pintar con IA");
+        paint.type = "button";
+        paint.title = "Pintar su retrato con la IA, con lo que diga su ficha";
+        paint.onclick = () => repaint(c.nombre, paint);
+        portrait.append(paint);
+      }
       portrait.append(own);
     }
     return card(portrait, h, c.descripcion && el("p", null, c.descripcion), feelingBars(c.sentimientos || []),

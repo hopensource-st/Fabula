@@ -17,6 +17,7 @@ import base64
 import json
 import random
 import re
+import sys
 import urllib.request
 
 from fabula.models.characters import LOOKS, PRONOUNS, ROLE, Character
@@ -261,12 +262,29 @@ class CloudPainter:
 
     def __call__(self, jobs: list) -> list:
         """Como image_setup.paint: [(dónde guardarlo, prompt, semilla)] → los que ha pintado."""
-        done = []
-        for path, text, seed_value in jobs:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(self.generate(text, seed_value))
-            done.append(path)
-        return done
+        return paint_each(self.generate, jobs)
+
+
+def paint_each(generate, jobs: list) -> list:
+    """Pinta los retratos de una tanda uno a uno, con un reintento cada uno. Si alguno falla, sigue con los demás
+    (antes, un fallo dejaba sin retrato a todos los que venían detrás) y al final avisa de cuáles no se pintaron.
+    El error queda en fabula.log: sin él no había forma de saber qué había pasado."""
+    done, failed = [], []
+    for path, text, seed_value in jobs:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        for attempt in (1, 2):
+            try:
+                path.write_bytes(generate(text, seed_value))
+                done.append(path)
+                break
+            except (OSError, ValueError) as e:
+                print(f"Retrato {path.stem}, intento {attempt}: {e}", file=sys.stderr)
+                if attempt == 2:
+                    failed.append((path.stem, e))
+    if failed:
+        names = ", ".join(name for name, _ in failed)
+        raise OSError(f"no se pudo pintar {names} ({failed[0][1]}); prueba con «Pintar con IA» en su ficha")
+    return done
 
 
 if __name__ == "__main__":  # comprobación rápida: python -m fabula.models.portraits

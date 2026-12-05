@@ -76,3 +76,34 @@ def test_el_retrato_dice_el_genero_y_tapa_el_torso():
     assert dressed("chaqueta de cuero y vaqueros").endswith("Debajo, una camisa cerrada hasta el cuello.")
     assert "A woman." in short_prompt(ari, DARK) and "A man." not in short_prompt(ari, DARK)
     assert "Es un" not in prompt(Character("Ilo", "herrero", {LOOKS: "calvo"}), DARK)  # sin pronombres, como antes
+
+
+def test_un_retrato_que_falla_no_deja_sin_retrato_a_los_demas(tmp_path):
+    import pytest
+    from fabula.models.portraits import paint_each
+    calls = []
+
+    def generate(text, seed):
+        calls.append(text)
+        if text == "tuvia":
+            raise OSError("se ha cerrado la conexión")
+        return b"png"
+
+    jobs = [(tmp_path / f"{n}.png", n, 1) for n in ("miruna", "tuvia", "zalvador")]
+    with pytest.raises(OSError, match="no se pudo pintar tuvia"):
+        paint_each(generate, jobs)
+    assert (tmp_path / "zalvador.png").exists() and not (tmp_path / "tuvia.png").exists()  # sigue con los demás
+    assert calls.count("tuvia") == 2  # un reintento
+
+
+def test_un_fallo_puntual_se_arregla_con_el_reintento(tmp_path):
+    from fabula.models.portraits import paint_each
+    tries = []
+
+    def generate(text, seed):
+        tries.append(text)
+        if len(tries) == 1:
+            raise ValueError("el motor de imágenes no ha devuelto ninguna imagen")
+        return b"png"
+
+    assert paint_each(generate, [(tmp_path / "a.png", "a", 1)]) == [tmp_path / "a.png"]
