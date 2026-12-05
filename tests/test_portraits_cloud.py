@@ -22,7 +22,7 @@ def test_la_composicion_es_la_misma_que_con_el_motor_local():
     assert len(portraits.COLORS_EN) == len(portraits.COLORS) and portraits.TINTS_EN.keys() == portraits.TINTS.keys()
     ilo = Character("Ilo", "herrero", {LOOKS: "calvo"})
     assert short_prompt(ilo, DARK) == short_prompt(Character("Ilo", "herrero", {LOOKS: "calvo"}), DARK)
-    assert short_prompt(ilo, DARK, attempt=1) != short_prompt(ilo, DARK)  # al repintar, otra composición
+    assert short_prompt(ilo, DARK, seed_value=1) != short_prompt(ilo, DARK)  # otra semilla, otra composición
 
 
 def test_si_la_traduccion_falla_va_el_aspecto_en_castellano():
@@ -33,9 +33,11 @@ def test_si_la_traduccion_falla_va_el_aspecto_en_castellano():
     assert p.endswith("hombre calvo, barba pelirroja")
 
 
-def test_solo_el_interes_romantico_de_una_historia_intensa_puede_llevar_escote():
+def test_el_interes_romantico_va_tan_vestido_como_los_demas():
+    """Con «small neckline» (y en local, «torso», «escote», «sensual») el modelo pintaba justo eso."""
     lia = Character("Lía", "bardo", {LOOKS: "mujer", ROLE: "interés romántico"})
-    assert "small neckline" in short_prompt(lia, DARK | {"intensidad": "intensa"})
+    intense = short_prompt(lia, DARK | {"intensidad": "intensa"})
+    assert "high neckline" in intense and "Confident pose" in intense and "small neckline" not in intense
     assert "high neckline" in short_prompt(lia, DARK)
 
 
@@ -70,6 +72,7 @@ def test_el_retrato_dice_el_genero_y_tapa_el_torso():
     ari = Character("Ari", "arquera", {LOOKS: "treinta años, pelo corto, camisa abierta", PRONOUNS: "ella"})
     local = prompt(ari, DARK)
     assert "Personaje: Es una mujer. treinta años" in local and "camisa cerrada" in local
-    assert "pecho, los hombros y el vientre quedan tapados" in local
+    assert "todo bien abrochado" in local and "vientre" not in local
+    assert dressed("chaqueta de cuero y vaqueros").endswith("Debajo, una camisa cerrada hasta el cuello.")
     assert "A woman." in short_prompt(ari, DARK) and "A man." not in short_prompt(ari, DARK)
     assert "Es un" not in prompt(Character("Ilo", "herrero", {LOOKS: "calvo"}), DARK)  # sin pronombres, como antes

@@ -20,8 +20,8 @@ from fabula.models.narrator_prompt import LENGTH_REMINDER
 from fabula.models.used_names import UsedNames
 from fabula.models.world import (APTITUDES, INTENSITY, generate_next, DEFINERS, FANTASY, POSITIONS, ROMANCE_ROLE, adventure_kinds, adventure_steps, aptitude_lines, aptitudes,
                                  card_name, custom_feelings, definers, free_names, generate as generate_world, narrator_view, place_line,
-                                 kinds, player_line, public_view, scale_rule, spread_positions, titles, wants_romance,
-                                 DURATIONS, generate_missions, mission_index)
+                                 is_minor, MINOR_RULE, relations, role_tags, kinds, player_line, public_view, scale_rule, spread_positions, titles, wants_romance,
+                                 DURATIONS, generate_missions, mission_index, reroll_player, place_parts)
 
 
 MAX_PRESENT = 3          # personajes en escena con ficha completa para el narrador
@@ -30,10 +30,14 @@ RECENT_TURNS = 6         # turnos que el narrador recibe enteros; los anteriores
 SUMMARY_CHUNK = 4        # turnos que se resumen de una vez (en 2-3 frases)
 LOG_SENT = 12            # líneas del registro de la aventura que recibe el narrador (una por paso terminado)
 SUMMARY_SENT = 15        # trozos de resumen que se envían (~40 tokens cada uno)
-MIN_STEP_TURNS = 2       # turnos mínimos en cada paso de la aventura (para que no corra)
+# turnos mínimos en cada paso de la aventura según el ritmo (con 2, saltaba de un asunto a otro sin cerrar ninguno)
+MIN_STEP_TURNS = {"tranquilo": 4, "equilibrado": 3, "trepidante": 2}
 MAX_STEP_TURNS = 10      # si en estos turnos no se cumple el paso, se pasa al siguiente igualmente
 INFLUENCE_MAX = 3        # cartas de Influencia: se empieza con estas y no se pasa de aquí
 OBSESSION_CHANCE = {"nunca": 0.0, "a veces": 0.25, "siempre": 1.0}  # de que haya un obsesivo secreto
+# con qué obsesión empieza: con 4 ya se le nota («le cuesta disimular»); con 1 pasaba desapercibido muchos turnos
+OBSESSION_START = 4.0
+OBSESSION_SIGNS = 0.35  # probabilidad, cada turno que no está en escena, de que deje alguna señal
 CLIMAX_CLOCK = 4         # casillas del reloj del clímax: un éxito total marca 2 y uno con precio, 1
 CLIMAX_TURN_LIMIT = 20   # si en estos turnos no se llena el reloj, el clímax termina igualmente (que nunca se atasque)
 APPEARANCES_TO_CREATE = 2  # turnos distintos en que debe salir un nombre para crearle ficha (evita figurantes)
@@ -116,7 +120,7 @@ class ChatController:
             return False
         story = self.story(conversation_id)
         before = story.load_setup() or {}  # «Cambiar datos»: lo que el jugador ya escribió de su personaje se conserva
-        kept = {k: before.get(k, "") for k in (*DEFINERS, "aspecto") if not setup.get(k) and before.get(k)}
+        kept = {k: before[k] for k in (*DEFINERS, "aspecto", "aptitudes") if not setup.get(k) and before.get(k)}
         story.save_setup(setup | kept | {"mundo": None})
         story.characters.clear()  # los rostros pertenecen al mundo, que hay que crear de nuevo
         shutil.rmtree(self._portraits_dir(story), ignore_errors=True)
@@ -143,7 +147,7 @@ class ChatController:
                 self.inventing[conversation_id] = setup["trama"][0]
             setup["tramas_libres"] = plots.invent(self.client, setup, kinds(setup), scale_rule(setup))
             self.inventing.pop(conversation_id, None)
-            world, faces = generate_world(self.client, setup, spread, used=self.used_names.recent(),
+            world, faces = generate_world(self.client, setup, spread, used=self.used_names.recent(), rng=self.rng,
                                           on_progress=lambda n: self.world_progress.__setitem__(conversation_id, n))
         except TimeoutError:
             return {"error": SLOW_WORLD}
@@ -152,6 +156,9 @@ class ChatController:
         finally:
             self.world_progress.pop(conversation_id, None)
             self.inventing.pop(conversation_id, None)
+        world["aptitudes_ia"] = world["aptitudes"]  # lo propuesto: para saber si el jugador lo cambia (save_player)
+        if setup.get("aptitudes"):
+            world["aptitudes"] = setup["aptitudes"]
         story.save_setup(setup | {"mundo": world})
         story.save_plots(setup["tramas_libres"])
         story.characters.clear()  # «Otro mundo»: fuera los rostros del anterior
@@ -159,7 +166,8 @@ class ChatController:
         custom = custom_feelings(world)
         # obsesión secreta (se elige en el formulario; idea del motor LW): uno de los rostros, al azar, está obsesionado
         # contigo y lo esconde. Quién es (y si lo hay, con «a veces») solo lo sabe estado.json
-        chance = OBSESSION_CHANCE.get(setup.get("obsesion"), OBSESSION_CHANCE["a veces"])
+        chance = (OBSESSION_CHANCE.get(setup.get("obsesion"), OBSESSION_CHANCE["a veces"])
+                  if "obsesión" in relations(setup) else 0.0)  # sin obsesión entre las relaciones, nunca
         obsessive = self.rng.choice(faces)["nombre"] if faces and self.rng.random() < chance else ""
         for face in faces:  # los rostros nacen con su ficha completa
             sections = {ROLE: face["papel"], SEEMS: face.get("aparenta", ""), WANTS: face.get("quiere", ""),
@@ -173,9 +181,10 @@ class ChatController:
             elif face.get("pronombres"):
                 sections[PRONOUNS] = face["pronombres"]
             character = Character(face["nombre"], face.get("quien", ""), sections | {THOUGHTS: "", MEMORIES: ""})
-            start = dict(feel.ROMANCE_START if face["papel"].endswith(ROMANCE_ROLE[1]) else feel.START)
+            start = {k: v for k, v in (feel.ROMANCE_START if face["papel"].endswith(ROMANCE_ROLE[1])
+                                       else feel.START).items() if k in relations(setup)}
             if face["nombre"] == obsessive:
-                start["obsesión"] = 1.0
+                start["obsesión"] = OBSESSION_START
             character.set_feelings(start | {name: feel.CUSTOM_START for name, _ in custom})
             story.characters.save(character)
         # una carta boca abajo por cada paso de la aventura (menos «Después», que es juego libre); se revelan al llegar
@@ -187,9 +196,41 @@ class ChatController:
         story.save_state(state | ({"obsesivos": [obsessive]} if obsessive else {}))
         self.used_names.add(world["nombre"], *(f["nombre"] for f in faces),
                             *(p.partition(":")[0] for p in world["localizaciones"]))
-        return {"world": public_view(world, faces, titles(setup)), "tirada": self._spread_view(spread, setup),
-                "ficha": self._player_sheet(setup | {"mundo": world}),
+        return self._preview(setup | {"mundo": world}, story.load_state(), faces)
+
+    def _preview(self, setup: dict, state: dict, faces: list[dict]) -> dict:
+        """El mundo recién creado, para la tarjeta de antes de empezar: {"world", "tirada", "ficha", "prologo"}."""
+        steps = state.get("cartas_pasos") or []
+        return {"world": public_view(setup["mundo"], faces, titles(setup)),
+                "tirada": self._spread_view(state.get("tirada", []), setup), "ficha": self._player_sheet(setup),
                 "prologo": label(steps[0]["carta"], steps[0]["invertida"]) if steps else ""}
+
+    def world_preview(self, conversation_id: int) -> dict | None:
+        """Al volver a una partida sin empezar: {"creando": True} si su mundo se está creando; si ya está creado, lo
+        mismo que create_world; además, {"setup": lo elegido} para rellenar el formulario («Cambiar datos»). None si no existe."""
+        conversation = self.store.get(conversation_id)
+        if conversation is None:
+            return None
+        if conversation_id in self.world_progress:
+            return {"creando": True}
+        story = self.story(conversation_id)
+        setup = story.load_setup()
+        if not setup or not setup.get("mundo"):
+            return {"setup": setup}
+        world = setup["mundo"]
+        faces = [{"nombre": c.name, "papel": c.sections.get(ROLE, ""), "quien": c.description, "choque": c.sections.get(CLASH, "")}
+                 for c in story.characters.all()]
+        order = [r.partition(":")[0].strip() for r in world.get("rostros", [])]  # en el orden del mundo
+        faces.sort(key=lambda f: order.index(f["nombre"]) if f["nombre"] in order else len(order))
+        return self._preview(setup, story.load_state(), faces) | {"setup": setup}
+
+    def reroll_player(self, conversation_id: int, key: str, current: str) -> str | None:
+        """Otra propuesta para un campo del protagonista (un Definidor o el aspecto). None si no hay mundo.
+        Lanza OSError o ValueError si la IA falla."""
+        setup = self.story(conversation_id).load_setup()
+        if not setup or not setup.get("mundo") or self.store.get(conversation_id) is None:
+            return None
+        return reroll_player(self.client, setup, key, current)
 
     @staticmethod
     def _player_sheet(setup: dict) -> dict:
@@ -207,6 +248,8 @@ class ChatController:
         if not setup or not setup.get("mundo") or self.store.get(conversation_id) is None:
             return False
         setup["mundo"]["aptitudes"] = aptitude_lines(points, notes)
+        if setup["mundo"]["aptitudes"] != setup["mundo"].get("aptitudes_ia"):  # las ha cambiado: se conservan
+            setup["aptitudes"] = setup["mundo"]["aptitudes"]
         shown = definers(setup)
         for k in DEFINERS:
             value = " ".join(defs.get(k, "").split())
@@ -257,12 +300,14 @@ class ChatController:
         world = dict(setup.get("mundo") or {})
         if world and not spoilers:
             world.pop("secreto", None)
+            # de lo fantástico, solo lo que la gente conoce (lo oculto se descubre jugando)
+            world["fantastico"] = [f for f in world.get("fantastico", []) if " (conocido)" in f.partition(" | ")[0]]
         present = set(state.get("presentes", []))
         characters = []
         for c in sorted(story.characters.all(), key=lambda c: (c.name not in present, c.name.lower())):
             role = c.sections.get(ROLE, "")
             sheet = {"nombre": c.name, "descripcion": c.description, "en_escena": c.name in present,
-                     "papel": role, "aspecto": c.sections.get(LOOKS, ""), "aparenta": c.sections.get(SEEMS, ""), "quiere": c.sections.get(WANTS, ""),
+                     "papel": role, "papeles": role_tags(role), "aspecto": c.sections.get(LOOKS, ""), "aparenta": c.sections.get(SEEMS, ""), "quiere": c.sections.get(WANTS, ""),
                      "choque": c.sections.get(CLASH, ""), "pronombres": c.sections.get(PRONOUNS, ""), "pensamientos": c.thoughts, "recuerdos": c.memories,
                      "sentimientos": feel.for_panel(c.feelings, self._hidden(setup), spoilers),
                      "retrato": self._portrait_url(conversation_id, story, c)}
@@ -294,12 +339,9 @@ class ChatController:
         visited = {v.strip().lower() for v in state.get("visitados", [])}
         places = []
         for entry in world.get("localizaciones", []):
-            name, _, rest = entry.partition(":")
-            desc, _, goal = rest.partition("| Objetivo:")
-            places.append({"nombre": name.strip(), "descripcion": desc.strip(), "objetivo": goal.strip(),
-                           "mision": True})
+            places.append(place_parts(entry) | {"mision": True})
         known = {p["nombre"].lower() for p in places}
-        places += [{"nombre": v, "descripcion": "", "objetivo": "", "mision": False}
+        places += [{"nombre": v, "descripcion": "", "quien": "", "reglas": "", "objetivo": "", "mision": False}
                    for v in state.get("visitados", []) if v.strip().lower() not in known]
         for p in places:
             p["aqui"] = p["nombre"].lower() == here
@@ -400,12 +442,11 @@ class ChatController:
         missing = [c for c in story.characters.all() if not self._portrait_path(story, c).exists()]
         if not missing:
             return {"pintados": []}
-        attempts = story.load_state().get("repintados", {})
-        error = self._paint(story, setup, missing, attempts)
+        error = self._paint(story, setup, missing)
         return {"pintados": [], "error": error} if error else {"pintados": [c.name for c in missing]}
 
     def repaint_portrait(self, conversation_id: int, name: str) -> dict | None:
-        """«Repintar»: otra semilla para ese personaje (otra cara y otra composición), con lo que diga ahora su ficha
+        """«Repintar»: otra semilla al azar (otra cara y otra composición), con lo que diga ahora su ficha
         (si se ha editado el aspecto, cuenta). None si no existe el personaje; {"error"} si no se pudo."""
         story = self.story(conversation_id)
         setup = story.load_setup()
@@ -413,11 +454,7 @@ class ChatController:
         if target is None or not self.painter:  # con un pintor basta: la protagonista se pinta aunque la partida no
             return None
         character, path = target
-        state = story.load_state()
-        attempts = state.setdefault("repintados", {})
-        attempts[character.name] = attempts.get(character.name, 0) + 1
-        story.save_state(state)
-        error = self._paint(story, setup, [character], attempts, [path])
+        error = self._paint(story, setup, [character], [path])
         return {"error": error} if error else {"retrato": self._portrait_url(conversation_id, story, character, path)}
 
     @staticmethod
@@ -450,13 +487,12 @@ class ChatController:
         path.write_bytes(image)  # se llama .png aunque sea JPG, como los de Infomaniak: el navegador lo reconoce igual
         return {"retrato": self._portrait_url(conversation_id, story, character, path)}
 
-    def _paint(self, story: Story, setup: dict, characters: list[Character], attempts: dict,
-               paths: list[Path] | None = None) -> str:
+    def _paint(self, story: Story, setup: dict, characters: list[Character], paths: list[Path] | None = None) -> str:
         """Pinta una tanda (sacando antes a Gemma de la tarjeta). Devuelve el error, o "" si ha ido bien."""
         build = getattr(self.painter, "prompt", portraits.prompt)  # los retratos en internet llevan su prompt corto
         paths = paths or [self._portrait_path(story, c) for c in characters]
-        jobs = [(path, build(c, setup, attempts.get(c.name, 0)), portraits.seed(c, attempts.get(c.name, 0)))
-                for c, path in zip(characters, paths)]
+        seeds = [portraits.new_seed(self.rng) for _ in characters]  # cada pintada, otra: más variedad
+        jobs = [(path, build(c, setup, n), n) for c, path, n in zip(characters, paths, seeds)]
         with self._gpu_lock:
             try:
                 if hasattr(self.client, "unload") and self.client.model:
@@ -666,11 +702,13 @@ class ChatController:
         if setup["evitar"]:
             lines.append(f"Evita por completo, sin excepciones: {setup['evitar']}.")
         lines.append("Fantasía: " + FANTASY.get(setup.get("fantasia"), FANTASY["contenida"]))
+        if is_minor(setup):
+            lines.append(MINOR_RULE)
         if setup["mundo"]:
             lines.append(narrator_view(setup["mundo"], titles(setup)))
             main = plots.main(setup)
             lines.append(f"Trama: {main['motor']}. Para cerrar el turno, ganchos propios de esta historia: "
-                         f"{plots.fill(main['cierre'])}.")
+                         f"{plots.fill(main['cierre'])} (varíalos; no siempre una interrupción).")
         who = player_line(setup)
         if who == setup["nombre"]:
             who += " (invéntale un pasado acorde a la historia)"
@@ -765,6 +803,12 @@ class ChatController:
                                          for c in present))
         if absent:
             parts.append("Fuera de escena (pueden volver):\n" + "\n".join(c.line() for c in absent))
+        lurking = [c.name for c in characters if c.name in state.get("obsesivos", [])
+                   and all(c is not p for p in present)]
+        if lurking and self.rng.random() < OBSESSION_SIGNS:  # el obsesivo secreto no desaparece de la historia
+            parts.append(f"{lurking[0]} no está en escena, pero se nota su atención: aparece donde está el "
+                         "protagonista, o deja una señal (sabe algo que no debería, un regalo, alguien le ha visto "
+                         "rondando). Sin explicarlo.")
         spare = free_names(setup.get("mundo"), [c.name for c in characters]
                            + [p["nombre"] for p in state.get("pendientes", {}).values()])
         if spare:
@@ -825,7 +869,7 @@ class ChatController:
             analysis = analyze(self.client, player_text, narration, thinker.name if thinker else None,
                                setup.get("nombre", ""), setup.get("pronombres", ""), places,
                                steps[step][1] if step < len(steps) - 1 else "",
-                               feel.BASE + [name for name, _ in custom_feelings(setup.get("mundo"))],
+                               relations(setup) + [name for name, _ in custom_feelings(setup.get("mundo"))],
                                self._goal(setup, state), self._pending_consequence(state))
         except (OSError, ValueError) as e:  # el turno ya está guardado: solo se pierde la actualización
             return {"messages": [], "error": f"No se pudieron actualizar los personajes: {e}"}
@@ -871,7 +915,7 @@ class ChatController:
             kinds = self._kinds(setup)
             kind = kinds[step] if step < len(kinds) else ""
             least, most = ((1, 1) if step == 0 else EVENT_TURNS if kind == "suceso"  # el prólogo dura un turno
-                           else (MIN_STEP_TURNS, MAX_STEP_TURNS))
+                           else (MIN_STEP_TURNS.get(setup.get("ritmo"), 3), MAX_STEP_TURNS))
             if self._climax_clock(setup, state) is not None:  # con reloj, el clímax acaba al llenarse
                 done = bool(state.pop("climax_resuelto", False)) or in_step >= CLIMAX_TURN_LIMIT
             else:
@@ -1003,7 +1047,7 @@ class ChatController:
         told = story.load_summary()[-SUMMARY_SENT:] + story.load_log()[-LOG_SENT:] + story.load_chronicle()[-6:]
         try:
             world, faces, changed = generate_next(self.client, setup, "\n".join(told), people, change, spread,
-                                                  self.used_names.recent())
+                                                  self.used_names.recent(), rng=self.rng)
         except (OSError, ValueError) as e:
             return {"error": f"No se pudo preparar la siguiente aventura: {e}"}
         self._cast_next(story, characters, faces, world, setup)
@@ -1037,7 +1081,8 @@ class ChatController:
             if known is None:
                 known = Character(face["nombre"], face.get("quien", ""), {THOUGHTS: "", MEMORIES: ""}
                                   | ({PRONOUNS: face["pronombres"]} if face.get("pronombres") else {}))
-                known.set_feelings(dict(feel.START) | {name: feel.CUSTOM_START for name, _ in custom_feelings(world)})
+                known.set_feelings({k: v for k, v in feel.START.items() if k in relations(setup)}
+                                   | {name: feel.CUSTOM_START for name, _ in custom_feelings(world)})
                 characters.append(known)
             roles[known.name] = face
         for c in characters:
@@ -1075,7 +1120,7 @@ class ChatController:
         """Sube o baja los sentimientos de los presentes según el analista; el obsesivo secreto, siempre a más.
         Devuelve los que han cambiado de tramo («le caes bien» → «te aprecia de verdad»), para los bocadillos de la
         página: {nombre: [{"sentimiento", "sube", "oculto"}]}. Los pasitos dentro de un tramo no se avisan."""
-        names = feel.BASE + [name for name, _ in custom_feelings(setup.get("mundo"))]
+        names = relations(setup) + [name for name, _ in custom_feelings(setup.get("mundo"))]
         hidden, emotions = self._hidden(setup), {}
         obsessive = set(state.get("obsesivos", []))
         for c in present:
@@ -1083,7 +1128,7 @@ class ChatController:
                             if CharacterBook.find(p["nombre"], [c]) is not None), {})
             current = c.feelings
             current = {name: current.get(name, feel.START.get(name, feel.CUSTOM_START)) for name in names}
-            moved = feel.apply(current, signals, steady={"obsesión"} if c.name in obsessive else set())
+            moved = feel.apply(current, signals, steady={"obsesión"} & set(names) if c.name in obsessive else set())
             if moved != c.feelings:
                 c.set_feelings(moved)
                 changed.add(c.name)
@@ -1119,7 +1164,8 @@ class ChatController:
                     character.sections[LOOKS] = entry["aspecto"]
                 if entry.get("pronombres"):
                     character.sections[PRONOUNS] = entry["pronombres"]
-                character.set_feelings(dict(feel.START))  # los propios de la historia se añaden al moverse
+                # los propios de la historia se añaden, y las relaciones que no se siguen se quitan, al moverse
+                character.set_feelings(dict(feel.START))
                 book.save(character)
                 characters.append(character)
                 del pending[slug(name)]

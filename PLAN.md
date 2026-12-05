@@ -316,3 +316,74 @@ Imágenes de **personajes y lugares** generadas en local, y un **modo novela vis
 10. ~~**Percepción** y **Prepararse**~~ ⏸️ Para más adelante, fuera de la fase B.
 8. ~~¿**Carta aclaratoria**?~~ ❌ Descartada: basta con «Otro mundo».
 9. ~~¿Empezamos por la **fase A**?~~ ✅ Hecha.
+
+---
+
+## 12. Para más adelante: mejoras de la revisión del sistema (diciembre de 2026)
+
+Salen de una revisión del sistema de cartas con una simulación de 100.000 pruebas. Valen para las dos versiones: Fábula y **Fábula de mesa**, el reglamento en papel para jugar en solitario con una baraja de tarot física (publicado como artifact en claude.ai, «Fábula de mesa», con un PDF en A4 para imprimir). Quedan apuntadas para hacerlas más adelante.
+
+### Lo que dijo la simulación
+- En una prueba media, con 0 puntos en la aptitud se consigue el 52 % de las veces (26 % éxito total); con 3 puntos, el 72 % (45 % éxito total). La progresión es razonable.
+- El oráculo en papel (una carta, el As vale 11) da «sí» el 80 % con umbral 4, el 60 % con umbral 6 y el 40 % con umbral 8. **«A medias» no está a medias.**
+- **Elegir carta no es una decisión real:** con la mano delante siempre hay una jugada claramente mejor, y las cartas que no juegas se descartan. Es «roba varias y quédate la mejor» disfrazado. Es el punto más débil del sistema.
+- En papel no hay nada que meta presión si no fallas: la amenaza no avanza sola.
+
+### Los cambios
+1. **Mano que se conserva.** Al empezar la aventura robas cinco cartas de Números; después de cada prueba repones solo una (o las que diga la aptitud). Jugar tu mejor carta ahora tiene un coste para después, y elegir pasa a ser una decisión.
+   - Fábula: la mano se ve siempre en el panel, no solo durante la prueba. Hay que repensar cómo encajan la aptitud, los Ases en la manga y las consecuencias que quitan una carta (quizá la aptitud marca el tamaño máximo de la mano o cuántas repones).
+   - Papel: cambiar el apartado de pruebas y volver a calcular las probabilidades que da el reglamento.
+2. **Reloj de la sombra.** Cada fallo, y cada escena que se cierra sin avanzar en la misión, añade una carta de Visiones boca arriba junto a la tirada. Con cinco, lo que acecha llega aunque no toque. Su palo puede inspirar cómo se acerca.
+   - Fábula: es el «Reloj de amenaza» del apartado 7, que sigue sin hacer; se puede hacer con cartas en lugar de casillas.
+   - Papel: es nuevo; añadirlo a «Cómo se juega» y a la ficha del mundo.
+3. **Oráculo «a medias» con umbral 7**, para que sea un 50 % exacto.
+   - Fábula: revisar las probabilidades de «Preguntar al destino» (usa dos cartas) para que «a medias» también sea la mitad.
+   - Papel: cambiar la tabla del oráculo (sí con 7 o más; «sí, pero» con justo 7; «no, pero» con justo 6).
+
+### Valoración de entonces, para comparar después
+Sobre 10. Fábula: originalidad 6, planteamiento 7,5, atractivo 6,5, presentación 7,5. Fábula de mesa: originalidad 5, planteamiento 7, atractivo 7,5, presentación 8. Lo más propio de las dos es la tirada de nueve cartas que se destapa al jugar; en la digital, además, que las reglas las resuelva el código y que los personajes disimulen lo que sienten. Con la mano que se conserva, el planteamiento subiría a un 8,5.
+
+---
+
+## 13. Hecho: la ficha del mundo (cómo se crean el mundo, sus lugares y lo fantástico)
+
+Sale de las primeras pruebas con amigas (diciembre de 2026): el terror se llenaba de monstruos aunque se eligiera «sin fantasía», y la fantasía «contenida» se desbordaba con los turnos. Al revisarlo se ve que el problema es más general: el mundo tiene poca estructura, sea fantástico o no.
+
+### Lo que falla ahora
+- **La fantasía se decide en cinco sitios que se pisan:** la ambientación, el nivel de «Elementos fantásticos», la plantilla de la trama («lo que acecha»), la escala del tono («lo sobrenatural», «brujas, hadas») y las cartas. Varios dicen «por encima de todo».
+- **Combinaciones contradictorias:** «Ambientación: Fantasía» con «contenida» pide un mundo de fantasía con un solo elemento fantástico; con tono oscuro y cuento, la escala pide además brujas y maldiciones.
+- **Se dice cuánta fantasía, no cómo es:** nadie pregunta qué es, quién lo sabe, qué puede y qué no, cuánto cuesta ni cómo se nota en el día a día.
+- **El mundo no guarda sus reglas.** El narrador recibe la situación, las amenazas y el secreto, pero no cómo funciona el mundo: ni lo fantástico, ni quién manda, ni qué está prohibido. Lo reinventa cada turno.
+- **Los lugares son un nombre, una descripción y un objetivo:** sin tipo propio de la ambientación, sin quién los frecuenta, sin reglas ni variedad.
+- **Todo va en una llamada enorme** (más de 20 campos): lo importante del marco se pierde entre los rostros, las aptitudes y los nombres libres.
+
+### Lo que se va a hacer
+1. **Separar dos preguntas.**
+   - *¿Dónde?* Nuestro mundo (hoy, el pasado, un pueblo) o uno inventado. Lo decide la ambientación (ya decide nombres reales o inventados: `world.realistic`).
+   - *¿Cuánto de lo imposible?* Niveles concretos:
+     - **Ninguna:** todo tiene explicación; el miedo y lo extraño son humanos.
+     - **Contenida:** el mundo es normal, pero hay *una* cosa imposible, secreta o en la que casi nadie cree.
+     - **Equilibrada:** lo fantástico es conocido y forma parte de la vida, con límites claros.
+     - **Desbordante:** un mundo extraño donde casi todo es posible, pero coherente.
+   - La página dice en una línea qué significa la combinación elegida.
+2. **La ficha del mundo, para todas las historias** (no solo las fantásticas). La genera la IA, se guarda en `historia.md` y le llega al narrador en cada turno, como el secreto:
+   - **Cómo funciona:** quién manda de verdad y cómo; las normas que todos siguen (escritas o no); qué está prohibido o mal visto y qué pasa si lo haces; de qué vive la gente; qué tecnología o medios hay.
+   - **Capas de verdad:** lo que todos saben, lo que se rumorea y lo que de verdad pasa (el secreto actual pasa a ser la última capa). Sirve igual para una conspiración en un ministerio, una familia con secretos o una magia oculta.
+   - **Lo fantástico** (solo si el nivel no es «ninguna»): qué es (uno en «contenida», hasta tres en las demás), quién lo sabe, qué puede y qué no, su precio, cómo se nota en el día a día y qué tiene que ver con las amenazas.
+3. **Lugares con forma.** Cada uno, además de nombre y objetivo:
+   - un tipo propio de la ambientación (en una ciudad de hoy: un bar, un portal, el metro);
+   - quién lo controla o lo frecuenta;
+   - sus reglas: quién puede entrar, qué no se puede hacer allí;
+   - un detalle concreto que lo haga memorable;
+   - su relación con lo fantástico o con el secreto, solo si la tiene.
+   - Regla de variedad: no todos interiores, no todos ruinas.
+4. **Un orden de prioridad único, escrito una vez:** lo que pide el jugador y lo que hay que evitar → dónde y cuánto de lo imposible → tono y escala → trama → cartas (solo inspiran). Fuera los «por encima de todo» sueltos; las plantillas de trama y las escalas, en neutro («lo que acecha» puede ser una persona o una criatura, según la fantasía).
+5. **Dos llamadas para crear el mundo** (por decidir: siempre, solo con IA de internet, o nada): primero el marco (lugar, época, ficha del mundo) y después, sobre él, los rostros, la misión y los lugares. Más coherente, pero más lento con la IA local.
+
+### Orden
+Primero la ficha del mundo (2), que es lo que más cambia las partidas; después los lugares (3) y el orden de prioridad (4); los niveles en la página (1) y las dos llamadas (5), al final.
+
+### Cómo quedó (diciembre de 2026)
+Todo hecho, con las dos llamadas siempre, una detrás de otra. Además:
+- **Semillas de conflicto** (`tarot.SEEDS`): 18 situaciones concretas por palo. Python sortea tres para la carta de la situación y de cada amenaza (los arcanos mayores, de todos los palos) y van junto a su campo. Comercio, escasez y deudas solo salen si los trae una semilla de Oros.
+- **Interés romántico:** «al azar» (alguien nuevo unas 7 de cada 10 veces), «alguien nuevo» o «uno de los rostros».

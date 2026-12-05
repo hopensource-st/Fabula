@@ -117,6 +117,8 @@ class StorySetup(BaseModel):
     duracion: Literal["corta", "media", "larga"] = "media"  # mini-misiones de la aventura (world.DURATIONS)
     evitar: str = Field(default="", max_length=300)  # temas que no deben aparecer
     mecanicas: Literal["sí", "no"] = "sí"  # «no»: solo narración, sin pruebas
+    # las relaciones de base que se siguen (feelings.BASE); vacío: todas
+    relaciones: list[Literal["afinidad", "confianza", "atracción", "obsesión"]] = Field(default=[], max_length=4)
     obsesion: Literal["nunca", "a veces", "siempre"] = "a veces"  # que alguien se obsesione contigo en secreto
     muerte: Literal["sí", "no"] = "no"  # «sí»: llenar la sexta consecuencia es el final
     imagenes: Literal["sí", "no", "propias"] = "no"  # retratos: «sí», los pinta la IA; «propias», los pone el jugador
@@ -126,8 +128,11 @@ class StorySetup(BaseModel):
     amenaza_acecho: str = Field(default="", max_length=300)
     interes: str = Field(default="", max_length=200)  # interés romántico deseado
     interes_pronombres: Literal["", "ella", "él", "elle"] = ""  # vacío: da igual
+    interes_edad: str = Field(default="", max_length=40)  # aproximada; si fuera menor, no se tiene en cuenta
+    interes_quien: Literal["al azar", "alguien nuevo", "uno de los rostros"] = "al azar"
     nombre: str = Field(min_length=1, max_length=60)
     pronombres: Literal["ella", "él", "elle"]
+    edad: str = Field(default="", max_length=40)  # aproximada, con sus palabras; menor: para todos los públicos
     # los tres Definidores y el aspecto (opcionales): los Definidores vacíos los propone la IA; el aspecto, no
     eres: str = Field(default="", max_length=200)
     pesa: str = Field(default="", max_length=200)
@@ -163,6 +168,32 @@ def save_player(conversation_id: int, sheet: PlayerSheet):
                                   {k: getattr(sheet, k) for k in ("eres", "pesa", "buscas", "aspecto")}):
         raise HTTPException(404, "Partida no encontrada o sin mundo")
     return {"ok": True}
+
+
+class Reroll(BaseModel):
+    campo: Literal["eres", "pesa", "buscas", "aspecto"]
+    actual: str = Field(default="", max_length=200)
+
+
+@app.post("/conversations/{conversation_id}/player/reroll")
+def reroll_player(conversation_id: int, r: Reroll):
+    """Otra propuesta de la IA para un campo de «Tu personaje»."""
+    try:
+        text = controller.reroll_player(conversation_id, r.campo, r.actual)
+    except (OSError, ValueError) as e:
+        raise HTTPException(502, f"La IA no respondió: {e}")
+    if text is None:
+        raise HTTPException(404, "Partida no encontrada o sin mundo")
+    return {"texto": text}
+
+
+@app.get("/conversations/{conversation_id}/world")
+def world_preview(conversation_id: int):
+    """El mundo ya creado de una partida sin empezar (o si se está creando, o lo elegido si aún no hay mundo)."""
+    result = controller.world_preview(conversation_id)
+    if result is None:
+        raise HTTPException(404, "Partida no encontrada")
+    return result
 
 
 @app.post("/conversations/{conversation_id}/world")

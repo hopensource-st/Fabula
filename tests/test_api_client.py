@@ -138,6 +138,27 @@ def test_json_prueba_modos_y_recuerda_el_que_vale(monkeypatch):
     assert sent == ["json_schema", "json_object", "json_object"]  # la segunda vez va directo al que vale
 
 
+def test_si_se_corta_pensando_reintenta_sin_tope(monkeypatch):
+    """deepseek-v4-pro razona antes de responder y gastaba el tope: «la respuesta se cortó a medias»."""
+    import io
+    import json
+    from fabula.models.api_client import ApiClient
+    from fabula.models.conversation import Message
+
+    caps = []
+
+    def request(path, body=None, timeout=120):
+        caps.append(body.get("max_tokens"))
+        choice = ({"finish_reason": "length", "message": {"content": '{"ok"'}} if len(caps) == 1
+                  else {"finish_reason": "stop", "message": {"content": '{"ok": true}'}})
+        return io.BytesIO(json.dumps({"choices": [choice]}).encode())
+
+    api = ApiClient("u", "k", "m")
+    monkeypatch.setattr(api, "_request", request)
+    assert api.chat_json([Message("user", "hola")], {"type": "object"}, max_tokens=100) == {"ok": True}
+    assert caps == [300, None]
+
+
 def test_los_mensajes_de_sistema_seguidos_van_juntos():
     from fabula.models.api_client import _plain
     from fabula.models.conversation import Message
