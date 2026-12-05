@@ -212,7 +212,7 @@ ARIA = {"generos": ["Fantasía oscura", "Dark romance"], "tono": "lento y opresi
         "evitar": "arañas", "mecanicas": "sí", "obsesion": "nunca", "fantasia": "contenida", "situacion": "", "amenaza_vigente": "", "amenaza_acecho": "", "interes": "", "interes_pronombres": "", "muerte": "no", "imagenes": "no", "trama": [], "ritmo": "equilibrado", "duracion": "",
         "ambientacion": [], "registro": "", "tramas_libres": {},
         "nombre": "Aria", "pronombres": "ella", "eres": "ladrona que huye de su gremio", "pesa": "", "buscas": "",
-        "aspecto": "pelo rapado", "quien": "", "edad": "", "aptitudes": [], "interes_edad": "", "interes_quien": "", "relaciones": []}
+        "aspecto": "pelo rapado", "quien": "", "edad": "", "aptitudes": [], "interes_edad": "", "interes_quien": "", "estilo_retratos": "", "relaciones": []}
 
 
 def test_la_historia_elegida_llega_al_narrador_en_cada_turno(tmp_path):

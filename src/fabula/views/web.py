@@ -122,6 +122,7 @@ class StorySetup(BaseModel):
     obsesion: Literal["nunca", "a veces", "siempre"] = "a veces"  # que alguien se obsesione contigo en secreto
     muerte: Literal["sí", "no"] = "no"  # «sí»: llenar la sexta consecuencia es el final
     imagenes: Literal["sí", "no", "propias"] = "no"  # retratos: «sí», los pinta la IA; «propias», los pone el jugador
+    estilo_retratos: str = Field(default="", max_length=120)  # uno de portraits.ART_STYLES o uno escrito; vacío: óleo
     # ideas del jugador para el mundo (opcionales): la IA las respeta y completa lo demás
     situacion: str = Field(default="", max_length=300)
     amenaza_vigente: str = Field(default="", max_length=300)

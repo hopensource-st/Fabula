@@ -107,3 +107,20 @@ def test_un_fallo_puntual_se_arregla_con_el_reintento(tmp_path):
         return b"png"
 
     assert paint_each(generate, [(tmp_path / "a.png", "a", 1)]) == [tmp_path / "a.png"]
+
+
+def test_el_jugador_elige_el_estilo_de_los_retratos():
+    from fabula.models.characters import LOOKS, Character
+    from fabula.models.portraits import STYLE, prompt, short_prompt
+    nela = Character("Nela", "cazadora", {LOOKS: "mujer joven, trenza negra"})
+    fantasy = {"generos": ["Fantasía"], "ambientacion": ["Fantasía"]}
+    assert STYLE.split(" Rasgos")[0] in prompt(nela, fantasy)  # sin elegir: el óleo de siempre
+    manga = prompt(nela, fantasy | {"estilo_retratos": "manga"})
+    assert "manga y anime" in manga and "óleo" not in manga and "Fondo de un solo color" in manga  # lo común, igual
+    assert "anime manga style" in short_prompt(nela, fantasy | {"estilo_retratos": "manga"})
+    own = prompt(nela, fantasy | {"estilo_retratos": "grabado en blanco y negro"})
+    assert "con este estilo: grabado en blanco y negro." in own
+    assert "in this style: grabado en blanco y negro" in short_prompt(nela, fantasy | {"estilo_retratos": "grabado en blanco y negro"})
+    city = {"generos": ["Terror"], "ambientacion": ["Contemporánea urbana"], "estilo_retratos": "cómic"}
+    assert "Retrato en estilo de cómic" in prompt(nela, city)  # realista: sin «de fantasía»
+    assert "Waist-up portrait, comic book style" in short_prompt(nela, city)

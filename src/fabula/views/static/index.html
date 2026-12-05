@@ -370,6 +370,18 @@
     <label class="check" id="portraitsOption"><input type="checkbox" id="portraits" disabled>
       <span>Con retratos <small>(Fábula pinta a cada personaje como una carta de tarot; tarda unos segundos por retrato)</small></span>
     </label>
+    <div class="row" id="portraitStyleRow">
+      <label><span>Estilo de los retratos</span>
+        <select id="portraitStyle">
+          <option value="">Óleo (el de siempre)</option><option>acuarela</option><option value="manga">manga / anime</option>
+          <option>dibujos animados</option><option>cómic</option><option>fotorrealista</option><option>libro infantil</option>
+          <option value="otro">Otro…</option>
+        </select>
+      </label>
+      <label id="portraitStyleOtherBox" hidden><span>Cuál</span>
+        <input type="text" id="portraitStyleOther" maxlength="120" placeholder="Por ejemplo: grabado en blanco y negro, vidriera, pixel art…">
+      </label>
+    </div>
     <label class="check"><input type="checkbox" id="ownPortraits">
       <span>Poner yo las imágenes <small>(sin IA de imágenes: al crear el mundo te pido una para cada personaje; luego, pulsa la carta de quien aún no tenga)</small></span>
     </label>
@@ -607,6 +619,14 @@
   // retratos de la IA o imágenes propias: una cosa u otra (las propias se pueden poner siempre desde las fichas)
   $("portraits").addEventListener("change", () => { if ($("portraits").checked) $("ownPortraits").checked = false; });
   $("ownPortraits").addEventListener("change", () => { if ($("ownPortraits").checked) $("portraits").checked = false; });
+  // el estilo de los retratos, solo si los pinta la IA; «Otro…» abre un campo para escribirlo
+  const showPortraitStyle = () => {
+    $("portraitStyleRow").hidden = !$("portraits").checked;
+    $("portraitStyleOtherBox").hidden = $("portraitStyle").value !== "otro";
+  };
+  for (const id of ["portraits", "ownPortraits", "portraitStyle"]) $(id).addEventListener("change", showPortraitStyle);
+  const pickedPortraitStyle = () => $("portraitStyle").value === "otro" ? $("portraitStyleOther").value.trim()
+                                                                         : $("portraitStyle").value;
   chips($("intensity"), "radio", "intensity", ["suave", "media", "intensa"], ["media"]);
   chips($("fantasy"), "radio", "fantasy", ["ninguna", "contenida", "equilibrada", "desbordante"], ["contenida"]);
   chips($("settings"), "checkbox", "setting", SETTINGS, []);
@@ -693,6 +713,7 @@
     showRegister();
     showFantasy();
     showAges();
+    showPortraitStyle();
     storyForm.hidden = false;
     form.hidden = true;  // no se escribe hasta que empieza la historia
     $("pcName").focus();
@@ -742,7 +763,10 @@
     $("mechanics").checked = s.mecanicas !== "no";
     $("death").checked = s.muerte === "sí";
     fantasyTouched = true;
-    limitGenres(); limitSettings(); showRegister(); showFantasy(); showAges();
+    const known = [...$("portraitStyle").options].map((o) => o.value);
+    $("portraitStyle").value = !s.estilo_retratos ? "" : known.includes(s.estilo_retratos) ? s.estilo_retratos : "otro";
+    $("portraitStyleOther").value = known.includes(s.estilo_retratos || "") ? "" : s.estilo_retratos;
+    limitGenres(); limitSettings(); showRegister(); showFantasy(); showAges(); showPortraitStyle();
   }
 
   storyForm.addEventListener("submit", async (e) => {
@@ -764,6 +788,7 @@
       obsesion: storyForm.querySelector('input[name="obsession"]:checked')?.value || "a veces",
       muerte: $("death").checked ? "sí" : "no",
       imagenes: imagesReady && $("portraits").checked ? "sí" : $("ownPortraits").checked ? "propias" : "no",
+      estilo_retratos: pickedPortraitStyle(),
     };
     if (!setup.generos.length && !setup.ambientacion.length)
       return alert("Elige al menos una trama o una ambientación (o escribe la tuya).");
@@ -2109,6 +2134,7 @@
     imagesReady = ready;
     $("portraits").disabled = !ready;
     if (!ready) $("portraits").checked = false;
+    showPortraitStyle();
     $("imagesGet").hidden = ready;
     $("imagesGet").textContent = "Descargar el motor de imágenes (" + imagesGb.toLocaleString("es-ES") + " GB)";
     $("imagesRemove").hidden = !ready || cloud;
@@ -2160,6 +2186,7 @@
           if (event.done) {
             showImages(true, "Listo: ya puedes pedir retratos.");
             $("portraits").checked = true;
+            showPortraitStyle();
           }
         }
       }
