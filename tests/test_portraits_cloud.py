@@ -76,3 +76,51 @@ def test_el_retrato_dice_el_genero_y_tapa_el_torso():
     assert dressed("chaqueta de cuero y vaqueros").endswith("Debajo, una camisa cerrada hasta el cuello.")
     assert "A woman." in short_prompt(ari, DARK) and "A man." not in short_prompt(ari, DARK)
     assert "Es un" not in prompt(Character("Ilo", "herrero", {LOOKS: "calvo"}), DARK)  # sin pronombres, como antes
+
+
+def test_un_retrato_que_falla_no_deja_sin_retrato_a_los_demas(tmp_path):
+    import pytest
+    from fabula.models.portraits import paint_each
+    calls = []
+
+    def generate(text, seed):
+        calls.append(text)
+        if text == "tuvia":
+            raise OSError("se ha cerrado la conexión")
+        return b"png"
+
+    jobs = [(tmp_path / f"{n}.png", n, 1) for n in ("miruna", "tuvia", "zalvador")]
+    with pytest.raises(OSError, match="no se pudo pintar tuvia"):
+        paint_each(generate, jobs)
+    assert (tmp_path / "zalvador.png").exists() and not (tmp_path / "tuvia.png").exists()  # sigue con los demás
+    assert calls.count("tuvia") == 2  # un reintento
+
+
+def test_un_fallo_puntual_se_arregla_con_el_reintento(tmp_path):
+    from fabula.models.portraits import paint_each
+    tries = []
+
+    def generate(text, seed):
+        tries.append(text)
+        if len(tries) == 1:
+            raise ValueError("el motor de imágenes no ha devuelto ninguna imagen")
+        return b"png"
+
+    assert paint_each(generate, [(tmp_path / "a.png", "a", 1)]) == [tmp_path / "a.png"]
+
+
+def test_el_jugador_elige_el_estilo_de_los_retratos():
+    from fabula.models.characters import LOOKS, Character
+    from fabula.models.portraits import STYLE, prompt, short_prompt
+    nela = Character("Nela", "cazadora", {LOOKS: "mujer joven, trenza negra"})
+    fantasy = {"generos": ["Fantasía"], "ambientacion": ["Fantasía"]}
+    assert STYLE.split(" Rasgos")[0] in prompt(nela, fantasy)  # sin elegir: el óleo de siempre
+    manga = prompt(nela, fantasy | {"estilo_retratos": "manga"})
+    assert "manga y anime" in manga and "óleo" not in manga and "Fondo de un solo color" in manga  # lo común, igual
+    assert "anime manga style" in short_prompt(nela, fantasy | {"estilo_retratos": "manga"})
+    own = prompt(nela, fantasy | {"estilo_retratos": "grabado en blanco y negro"})
+    assert "con este estilo: grabado en blanco y negro." in own
+    assert "in this style: grabado en blanco y negro" in short_prompt(nela, fantasy | {"estilo_retratos": "grabado en blanco y negro"})
+    city = {"generos": ["Terror"], "ambientacion": ["Contemporánea urbana"], "estilo_retratos": "cómic"}
+    assert "Retrato en estilo de cómic" in prompt(nela, city)  # realista: sin «de fantasía»
+    assert "Waist-up portrait, comic book style" in short_prompt(nela, city)

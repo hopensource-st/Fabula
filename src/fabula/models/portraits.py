@@ -17,6 +17,7 @@ import base64
 import json
 import random
 import re
+import sys
 import urllib.request
 
 from fabula.models.characters import LOOKS, PRONOUNS, ROLE, Character
@@ -24,13 +25,35 @@ from fabula.models.world import COZY_WORDS, DARK_WORDS, realistic, story_text
 
 FRAMING = ("Retrato de medio cuerpo, de la cintura para arriba, en vertical, sobre un fondo liso de un solo color; "
            "mirada intensa y expresión contenida.")
-STYLE = ("Retrato de fantasía en pintura digital con textura de óleo impresionista: rostro semirrealista y muy cuidado (piel con detalle, pecas o marcas según su "
-         "edad, ojos claros y luminosos, labios definidos), y el resto pintado suelto, con pinceladas cortas y "
-         "empastadas de espátula. Tejidos con mucho detalle: terciopelo, bordados, lino, cuero, metal o joyas, según "
-         "quién es. Luz suave y difusa. Rasgos muy característicos (nariz, mandíbula, cejas, peinado propios). Su "
-         "personalidad se ve en la expresión, la mirada y el gesto de las manos, que están vacías o sujetan solo lo "
-         "que menciona su aspecto. Fondo de un solo color, liso, con la textura de las pinceladas y nada más: sin "
-         "lugar, sin paisaje, sin objetos. Solo la ilustración: sin marco, sin texto ni letras.")
+# El estilo lo elige el jugador (todos los retratos salían con el mismo óleo, y hay quien los prefiere en manga o
+# en dibujos animados). Cada estilo es solo la técnica; lo común (rasgos, expresión, manos, fondo liso, sin texto)
+# va aparte, en COMMON, para todos. «{f}»: «de fantasía», salvo en las historias realistas
+ART_STYLES = {
+    "óleo": "Retrato{f} en pintura digital con textura de óleo impresionista: rostro semirrealista y muy cuidado "
+            "(piel con detalle, pecas o marcas según su edad, ojos claros y luminosos, labios definidos), y el resto "
+            "pintado suelto, con pinceladas cortas y empastadas de espátula. Tejidos con mucho detalle: terciopelo, "
+            "bordados, lino, cuero, metal o joyas, según quién es. Luz suave y difusa.",
+    "acuarela": "Retrato{f} en acuarela: manchas de color transparentes que se funden, bordes suaves, papel con "
+                "textura visible y trazos finos de tinta en los rasgos. Luz clara.",
+    "manga": "Retrato{f} en estilo manga y anime: líneas de tinta limpias, ojos grandes y expresivos, pelo en "
+             "mechones bien definidos, color plano con sombras de corte limpio (cel shading).",
+    # «serie de televisión, no anime»: sin esto salía casi igual que el manga
+    "dibujos animados": "Retrato{f} en estilo de dibujos animados occidentales, como una serie de televisión (no "
+                        "anime): cabeza grande, ojos sencillos, proporciones exageradas y divertidas, contorno grueso "
+                        "y colores planos y vivos.",
+    "cómic": "Retrato{f} en estilo de cómic: tinta negra contundente, sombras con tramado, colores planos y saturados, "
+             "como una viñeta de novela gráfica.",
+    "fotorrealista": "Retrato{f} fotorrealista, como una fotografía de estudio: piel con poros y detalle, ojos "
+                     "nítidos, profundidad de campo corta y luz de estudio.",
+    "libro infantil": "Retrato{f} como ilustración de libro infantil: lápices de colores y gouache, trazo suave, "
+                      "colores cálidos y expresión tierna.",
+}
+DEFAULT_ART = "óleo"
+COMMON = ("Rasgos muy característicos (nariz, mandíbula, cejas, peinado propios). Su personalidad se ve en la "
+          "expresión, la mirada y el gesto de las manos, que están vacías o sujetan solo lo que menciona su aspecto. "
+          "Fondo de un solo color, liso, sin lugar, sin paisaje, sin objetos. Solo la ilustración: sin marco, sin "
+          "texto ni letras.")
+STYLE = ART_STYLES[DEFAULT_ART].format(f=" de fantasía") + " " + COMMON  # el de siempre
 # Lo que distingue a cada personaje además de su ficha: el modelo rápido repite composición si no se le pide otra.
 # Python elige una de cada lista con la semilla de esa pintada
 POSES = ["mirando de frente", "girado de tres cuartos hacia la izquierda", "girado de tres cuartos hacia la derecha",
@@ -138,11 +161,27 @@ def prompt(character: Character, setup: dict, seed_value: int = 0) -> str:
     looks = dressed(character.sections.get(LOOKS, "") or character.description)
     who = character.description
     gender = GENDER.get(character.sections.get(PRONOUNS, ""), "")
-    style = STYLE.replace("Retrato de fantasía en", "Retrato en") if realistic(setup) else STYLE  # Madrid no es Eldoria
-    return " ".join(filter(None, [FRAMING, style, TINTS[tint(setup)], variation(seed_value),
+    custom = (setup.get("estilo_retratos") or "").strip() not in ("", *ART_STYLES)  # su estilo, sin paleta nuestra
+    return " ".join(filter(None, [FRAMING, art_style(setup), COMMON, "" if custom else TINTS[tint(setup)],
+                                  variation(seed_value),
                                   f"Personaje: {gender} {looks}".rstrip(". ") + ".",
                                   f"Carácter: {who}." if who and who != looks else "",
                                   wardrobe(setup, looks, "interés romántico" in character.sections.get(ROLE, ""))]))
+
+
+def _fantasy(setup: dict, es: bool) -> str:
+    """«de fantasía» / «fantasy », salvo en las historias realistas (Madrid no es Eldoria)."""
+    return "" if realistic(setup) else (" de fantasía" if es else "fantasy ")
+
+
+def art_style(setup: dict) -> str:
+    """La técnica del retrato: la elegida en el formulario, la escrita por el jugador o el óleo de siempre."""
+    chosen = (setup.get("estilo_retratos") or "").strip()
+    if not chosen or chosen in ART_STYLES:
+        return ART_STYLES[chosen or DEFAULT_ART].format(f=_fantasy(setup, True))
+    # «manda sobre los colores»: con «grabado en blanco y negro», la paleta de la historia lo pintaba en color
+    return (f"Retrato{_fantasy(setup, True)} con este estilo: {chosen.rstrip('.')}. El estilo manda sobre los "
+            "colores y la paleta.")
 
 
 def new_seed(rng=random) -> int:
@@ -175,8 +214,26 @@ class ImageClient:
 # así cada personaje tiene la misma composición que tendría con el motor local.
 API_PROMPT_MAX = 400
 # sin «no text»: con FLUX, nombrar las letras las hacía salir; un fondo «limpio y vacío» funciona mejor
-STYLE_EN = ("Waist-up fantasy portrait, impressionist oil painting with visible brushstrokes, detailed "
-            "semi-realistic face, clean plain single-color background, empty and smooth.")
+ART_STYLES_EN = {  # los mismos estilos, cortos y en inglés para FLUX ({f}: «fantasy », salvo en las realistas)
+    "óleo": "Waist-up {f}portrait, impressionist oil painting with visible brushstrokes, detailed semi-realistic face",
+    "acuarela": "Waist-up {f}portrait, soft watercolor painting with fine ink lines on textured paper",
+    "manga": "Waist-up {f}portrait, anime manga style, clean ink lines, cel shading, big expressive eyes",
+    "dibujos animados": "Waist-up {f}portrait, western TV cartoon style (not anime), big head, simple eyes, "
+                        "exaggerated proportions, bold outlines, flat bright colors",
+    "cómic": "Waist-up {f}portrait, comic book style, bold black ink, hatching, flat saturated colors",
+    "fotorrealista": "Waist-up {f}portrait, photorealistic studio photograph, detailed skin, shallow depth of field",
+    "libro infantil": "Waist-up {f}portrait, children's book illustration, colored pencil and gouache, warm colors",
+}
+BACKGROUND_EN = ", clean plain single-color background, empty and smooth."
+STYLE_EN = ART_STYLES_EN[DEFAULT_ART].format(f="fantasy ") + BACKGROUND_EN  # el de siempre
+
+
+def art_style_en(setup: dict) -> str:
+    chosen = (setup.get("estilo_retratos") or "").strip()
+    if not chosen or chosen in ART_STYLES_EN:
+        return ART_STYLES_EN[chosen or DEFAULT_ART].format(f=_fantasy(setup, False)) + BACKGROUND_EN
+    # escrito por el jugador: va tal cual (FLUX entiende algo de castellano), recortado para no comerse el aspecto
+    return f"Waist-up {_fantasy(setup, False)}portrait in this style: {_cut(chosen, 80)}" + BACKGROUND_EN
 TINTS_EN = {"oscuro": "Muted dark palette.", "cozy": "Warm pastel palette.", "scifi": "Cool blue and silver palette.",
             "neutro": "Earthy harmonious palette."}
 POSES_EN = ["facing front", "three-quarter view to the left", "three-quarter view to the right", "in profile",
@@ -195,8 +252,7 @@ def short_prompt(character: Character, setup: dict, seed_value: int = 0, transla
     el aspecto en inglés; si no hay o falla, va el aspecto tal cual (en castellano, recortado)."""
     n = seed_value
     romantic = "interés romántico" in character.sections.get(ROLE, "") and setup.get("intensidad") == "intensa"
-    head = " ".join([STYLE_EN.replace("fantasy portrait", "portrait") if realistic(setup) else STYLE_EN,
-                     TINTS_EN[tint(setup)],
+    head = " ".join([art_style_en(setup), TINTS_EN[tint(setup)],
                      f"{POSES_EN[n % len(POSES_EN)]}, {LIGHTS_EN[n // 7 % len(LIGHTS_EN)]}, "
                      f"{COLORS_EN[n // 53 % len(COLORS_EN)]} tones.", ROMANTIC_EN if romantic else CLOTHES_EN,
                      GENDER_EN.get(character.sections.get(PRONOUNS, ""), "")]).strip()
@@ -261,12 +317,29 @@ class CloudPainter:
 
     def __call__(self, jobs: list) -> list:
         """Como image_setup.paint: [(dónde guardarlo, prompt, semilla)] → los que ha pintado."""
-        done = []
-        for path, text, seed_value in jobs:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(self.generate(text, seed_value))
-            done.append(path)
-        return done
+        return paint_each(self.generate, jobs)
+
+
+def paint_each(generate, jobs: list) -> list:
+    """Pinta los retratos de una tanda uno a uno, con un reintento cada uno. Si alguno falla, sigue con los demás
+    (antes, un fallo dejaba sin retrato a todos los que venían detrás) y al final avisa de cuáles no se pintaron.
+    El error queda en fabula.log: sin él no había forma de saber qué había pasado."""
+    done, failed = [], []
+    for path, text, seed_value in jobs:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        for attempt in (1, 2):
+            try:
+                path.write_bytes(generate(text, seed_value))
+                done.append(path)
+                break
+            except (OSError, ValueError) as e:
+                print(f"Retrato {path.stem}, intento {attempt}: {e}", file=sys.stderr)
+                if attempt == 2:
+                    failed.append((path.stem, e))
+    if failed:
+        names = ", ".join(name for name, _ in failed)
+        raise OSError(f"no se pudo pintar {names} ({failed[0][1]}); prueba con «Pintar con IA» en su ficha")
+    return done
 
 
 if __name__ == "__main__":  # comprobación rápida: python -m fabula.models.portraits

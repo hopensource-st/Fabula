@@ -187,12 +187,6 @@ class ImageEngine:
 
 def paint(jobs: list[tuple[Path, str, int]]) -> list[Path]:
     """Pinta una tanda de retratos: [(dónde guardarlo, prompt, semilla)]. Devuelve los que ha pintado."""
-    from fabula.models.portraits import ImageClient  # aquí: así importar este módulo no carga nada más
-    done = []
+    from fabula.models.portraits import ImageClient, paint_each  # aquí: así importar este módulo no carga nada más
     with ImageEngine() as url:
-        client = ImageClient(url)
-        for path, text, seed_value in jobs:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(client.generate(text, seed_value))
-            done.append(path)
-    return done
+        return paint_each(ImageClient(url).generate, jobs)
