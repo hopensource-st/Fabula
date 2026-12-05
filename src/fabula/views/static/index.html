@@ -356,8 +356,9 @@
       <div class="genres" id="duration"></div>
     </fieldset>
     <fieldset>
-      <legend>Elementos fantásticos <small>(cuánta magia o cosas sobrenaturales hay; ninguna: mundo realista · contenida: un solo elemento, con reglas y un precio. Si eliges solo ambientaciones realistas, se pone en «ninguna»)</small></legend>
+      <legend>Elementos fantásticos <small>(cuánta magia o cosas imposibles hay. Si eliges solo ambientaciones realistas, se pone en «ninguna»)</small></legend>
       <div class="genres" id="fantasy"></div>
+      <small id="fantasyHelp"></small>
     </fieldset>
     <label class="check"><input type="checkbox" id="mechanics" checked>
       <span>Con mecánicas de juego <small>(pruebas con cartas cuando te arriesgas; desmárcalo si solo quieres narración)</small></span>
@@ -629,8 +630,27 @@
     const radio = storyForm.querySelector('input[name="fantasy"][value="' + (realistic ? "ninguna" : "contenida") + '"]');
     radio.checked = true;
   }
-  $("settings").addEventListener("change", () => { limitSettings(); suggestFantasy(); });
-  $("settingOther").addEventListener("input", () => { limitSettings(); suggestFantasy(); });
+  // qué significa la combinación de ambientación y fantasía (PLAN.md, 13). Las palabras, como world.realistic
+  const REAL_WORDS = ["contemporáne", "urban", "histór", "rural", "pueblo", "instituto", "universidad", "guerra",
+                      "actual", "años ", "western", "noir"];
+  const UNREAL_WORDS = ["fantas", "ciencia ficci", "sci-fi", "cuento", "hadas", "postapocal", "cyberpunk", "steampunk",
+                        "espacial", "futur", "mitolog"];
+  const FANTASY_HELP = {
+    ninguna: "todo tiene explicación; el miedo y lo extraño son humanos.",
+    contenida: "el mundo es normal, pero hay una sola cosa imposible, secreta o en la que casi nadie cree.",
+    equilibrada: "dos o tres cosas imposibles que la gente conoce, cada una con sus límites y su precio.",
+    desbordante: "un mundo extraño donde casi todo es posible, pero coherente.",
+  };
+  function showFantasy() {
+    const level = storyForm.querySelector('input[name="fantasy"]:checked')?.value || "contenida";
+    const text = pickedSettings().join(" ").toLowerCase();
+    const real = !UNREAL_WORDS.some((w) => text.includes(w)) && (level === "ninguna" || REAL_WORDS.some((w) => text.includes(w)));
+    $("fantasyHelp").textContent = (real ? "Nuestro mundo, con nombres y lugares reales: "
+                                         : "Un mundo inventado, con sus propios nombres: ") + FANTASY_HELP[level];
+  }
+  $("fantasy").addEventListener("change", showFantasy);
+  $("settings").addEventListener("change", () => { limitSettings(); suggestFantasy(); showFantasy(); });
+  $("settingOther").addEventListener("input", () => { limitSettings(); suggestFantasy(); showFantasy(); });
   chips($("rhythm"), "radio", "rhythm", ["tranquilo", "equilibrado", "trepidante"], ["equilibrado"]);
   chips($("duration"), "radio", "duration", ["corta", "media", "larga"], ["media"]);
   chips($("obsession"), "radio", "obsession", ["nunca", "a veces", "siempre"], ["a veces"]);
@@ -666,6 +686,7 @@
     limitGenres();
     limitSettings();
     showRegister();
+    showFantasy();
     showAges();
     storyForm.hidden = false;
     form.hidden = true;  // no se escribe hasta que empieza la historia
@@ -714,7 +735,7 @@
     $("mechanics").checked = s.mecanicas !== "no";
     $("death").checked = s.muerte === "sí";
     fantasyTouched = true;
-    limitGenres(); limitSettings(); showRegister(); showAges();
+    limitGenres(); limitSettings(); showRegister(); showFantasy(); showAges();
   }
 
   storyForm.addEventListener("submit", async (e) => {

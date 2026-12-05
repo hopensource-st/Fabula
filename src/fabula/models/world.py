@@ -202,7 +202,7 @@ sobre este marco, se crearán los personajes, la misión y los lugares. Original
 {brief}
 Devuelve solo JSON:
 - nombre: {world_name}
-- situacion: cómo está el mundo ahora y por qué (2 frases). No menciones géneros, tono ni al protagonista.
+- situacion: cómo está el mundo ahora y por qué (2 frases). No menciones géneros, tono ni al protagonista. Nada de comercio, rutas, escasez, suministros ni deudas, salvo que el jugador o la trama lo pidan.
 - amenaza_vigente: {vigente}, a la escala de la historia (1 frase).
 - amenaza_acecho: {acecho} (1 frase).
 - estilo_nombres: {names_style}
@@ -901,15 +901,16 @@ y pronombres (solo «ella», «él» o «elle»; si ya existe, los suyos).
 - arranque: objetivo, motivo y ubicacion con los que empieza el protagonista esta aventura.
 - mision: descripcion de {mision}, y rostro (su nombre).
 - localizaciones: {places}
-- secreto: el mismo secreto si el protagonista aún no lo ha descubierto (cópialo); si ya se reveló, una verdad \
-oculta nueva que descubrirá poco a poco (1 frase).
+- capas: las tres capas de verdad, actualizadas con lo que ha pasado (1 frase cada una): todos_saben (lo que ahora \
+sabe todo el mundo), rumor (lo que se rumorea ahora) y verdad (el mismo secreto si el protagonista aún no lo ha \
+descubierto, cópialo; si ya se reveló, una verdad oculta nueva que descubrirá poco a poco).
 - resumen: {resumen}
 {names_rule} Nunca uses: {banned}.
 {language}
 """
 # lo que se renueva en cada aventura; el nombre del mundo, su estilo, las aptitudes y demás se conservan
 NEXT_FIELDS = ["situacion", "amenaza_vigente", "amenaza_acecho", "objetivo", "motivo", "ubicacion", "mision",
-               "rostro_mision", "secreto", "resumen", "localizaciones"]
+               "rostro_mision", "resumen", "localizaciones"]  # las capas de verdad, aparte (generate_next)
 
 
 def generate_next(client, setup: dict, story: str, people: list[str], change: dict, spread: list[dict] = (),
@@ -920,9 +921,8 @@ def generate_next(client, setup: dict, story: str, people: list[str], change: di
     old = setup["mundo"]
     # la situación y las amenazas, del esquema del marco; el resto de la ficha del mundo (reglas, capas, lo fantástico)
     # se conserva, y el secreto sí se renueva
-    props = (schema(False, [c["posicion"] for c in spread])["properties"] | frame_schema(setup)["properties"]
-             | {"secreto": _TEXT})
-    keep = [*ROLES, "arranque", "mision", "localizaciones", "secreto", "resumen", "situacion", "amenaza_vigente",
+    props = schema(False, [c["posicion"] for c in spread])["properties"] | frame_schema(setup)["properties"]
+    keep = [*ROLES, "arranque", "mision", "localizaciones", "capas", "resumen", "situacion", "amenaza_vigente",
             "amenaza_acecho", *(["lecturas"] if spread else [])]
     props = {k: props[k] for k in keep} | {"cambio": _TEXT}
     prompt = NEXT_PROMPT.format(
@@ -944,6 +944,7 @@ def generate_next(client, setup: dict, story: str, people: list[str], change: di
     for c in spread:
         c["lectura"] = _text(readings.get(c["posicion"], ""), 30)
     world = dict(old) | {k: fresh[k] for k in NEXT_FIELDS} | {"tirada": spread_lines(spread, titles(setup))}
+    world |= {k: fresh[k] for k in (*LAYERS, "secreto") if fresh[k]}  # las capas, si llegan; si no, las de antes
     return world, faces, _text(data.get("cambio", ""), 45)
 
 

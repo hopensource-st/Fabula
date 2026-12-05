@@ -934,7 +934,8 @@ NEXT_JSON = {
     "mision": {"descripcion": "Negociar el fin del peaje", "rostro": "Ilda"},
     "localizaciones": [{"nombre": "El Embarcadero", "descripcion": "tablas podridas", "objetivo": "encontrar a Ilda"},
                        {"nombre": "La Isla Baja", "descripcion": "juncos", "objetivo": "hablar con los pantaneros"}],
-    "secreto": "El pantano es la niebla.", "resumen": "Te enfrentas a Orsk, cuyos planes provocarán la ruina.",
+    "capas": {"todos_saben": "", "rumor": "la niebla se ha ido al pantano", "verdad": "El pantano es la niebla."},
+    "resumen": "Te enfrentas a Orsk, cuyos planes provocarán la ruina.",
     "lecturas": {},
 }
 
@@ -1006,6 +1007,11 @@ def test_otra_aventura_en_el_mismo_mundo_con_los_mismos_personajes(tmp_path):
     assert "continúa si la aventura no la resolvió" in client.next_prompt  # las amenazas pueden seguir
     assert "el mismo secreto si el protagonista aún no lo ha descubierto" in client.next_prompt
     setup, state = story.load_setup(), story.load_state()
+    # las capas de verdad se actualizan; la que no llega, se queda como estaba; las reglas, intactas
+    assert setup["mundo"]["secreto"] == "El pantano es la niebla."
+    assert setup["mundo"]["rumor"] == "la niebla se ha ido al pantano"
+    assert setup["mundo"]["todos_saben"] == "la niebla se lleva a quien sale sin luz"
+    assert setup["mundo"]["normas"] == "nadie sale de noche sin farol"
     assert setup["mundo"]["nombre"] == world_name and setup["mundo"]["mision"] == "Negociar el fin del peaje"
     assert state["paso"] == 0 and state["aventura"] == 2 and "fin_aventura" not in state
     assert state["objetivo"] == "hablar con los pantaneros"
