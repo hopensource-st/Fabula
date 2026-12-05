@@ -20,7 +20,7 @@ import re
 import urllib.request
 
 from fabula.models.characters import LOOKS, PRONOUNS, ROLE, Character
-from fabula.models.world import COZY_WORDS, DARK_WORDS, story_text
+from fabula.models.world import COZY_WORDS, DARK_WORDS, realistic, story_text
 
 FRAMING = ("Retrato de medio cuerpo, de la cintura para arriba, en vertical, sobre un fondo liso de un solo color; "
            "mirada intensa y expresión contenida.")
@@ -138,7 +138,8 @@ def prompt(character: Character, setup: dict, seed_value: int = 0) -> str:
     looks = dressed(character.sections.get(LOOKS, "") or character.description)
     who = character.description
     gender = GENDER.get(character.sections.get(PRONOUNS, ""), "")
-    return " ".join(filter(None, [FRAMING, STYLE, TINTS[tint(setup)], variation(seed_value),
+    style = STYLE.replace("Retrato de fantasía en", "Retrato en") if realistic(setup) else STYLE  # Madrid no es Eldoria
+    return " ".join(filter(None, [FRAMING, style, TINTS[tint(setup)], variation(seed_value),
                                   f"Personaje: {gender} {looks}".rstrip(". ") + ".",
                                   f"Carácter: {who}." if who and who != looks else "",
                                   wardrobe(setup, looks, "interés romántico" in character.sections.get(ROLE, ""))]))
@@ -194,7 +195,8 @@ def short_prompt(character: Character, setup: dict, seed_value: int = 0, transla
     el aspecto en inglés; si no hay o falla, va el aspecto tal cual (en castellano, recortado)."""
     n = seed_value
     romantic = "interés romántico" in character.sections.get(ROLE, "") and setup.get("intensidad") == "intensa"
-    head = " ".join([STYLE_EN, TINTS_EN[tint(setup)],
+    head = " ".join([STYLE_EN.replace("fantasy portrait", "portrait") if realistic(setup) else STYLE_EN,
+                     TINTS_EN[tint(setup)],
                      f"{POSES_EN[n % len(POSES_EN)]}, {LIGHTS_EN[n // 7 % len(LIGHTS_EN)]}, "
                      f"{COLORS_EN[n // 53 % len(COLORS_EN)]} tones.", ROMANTIC_EN if romantic else CLOTHES_EN,
                      GENDER_EN.get(character.sections.get(PRONOUNS, ""), "")]).strip()

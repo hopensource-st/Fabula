@@ -153,11 +153,11 @@ en cosas), ni profecías, ni elegidos. Las amenazas y los rostros tienen motivos
 Protagonista: {player}.
 {minor}{answers}{cards}
 Devuelve solo JSON:
-- nombre: nombre propio inventado del mundo o la región (una o dos palabras; que no empiece por V).
+- nombre: {world_name}
 - situacion: cómo está el mundo ahora y por qué (2 frases). No menciones géneros, tono ni al protagonista.
 - amenaza_vigente: {vigente}, a la escala de la historia (1 frase).
 - amenaza_acecho: {acecho} (1 frase).
-- estilo_nombres: cómo suenan los nombres de este mundo, con 4 ejemplos.
+- estilo_nombres: {names_style}
 - rostro_aprovecha (su papel): {rostro_aprovecha}.
 - rostro_acecho (su papel): {rostro_acecho}.
 - rostro_cambia (su papel): {rostro_cambia}.
@@ -179,7 +179,7 @@ confianza, atracción y obsesión (por ejemplo miedo, rencor, lealtad, deuda, en
 minúscula) y oculto (true si es algo que los personajes esconderían).
 Los rostros muy distintos entre sí: mezcla edades, géneros, complexiones y orígenes, \
 y que sus nombres no se parezcan (ni la misma inicial ni el mismo sonido).
-Nombres inventados, raros y con personalidad; nunca uses: {banned}.{used} \
+{names_rule} Nunca uses: {banned}.{used} \
 En los nombres de lugares evita palabras gastadas: {banned_words}.
 {language}
 """
@@ -223,8 +223,13 @@ SCALE = {
 REGISTERS = {"amable": "cozy", "drama": "drama", "melancolico": "melancolico", "oscuro": "oscuro"}
 # cuánta fantasía cabe en el mundo (selector del formulario); «contenida» por defecto
 FANTASY = {
-    "ninguna": "Sin fantasía: un mundo realista, sin magia, criaturas ni nada sobrenatural. Lo extraordinario sale de "
-               "las personas, de sus secretos y de lo que hacen.",
+    # el terror se iba a los monstruos aunque se eligiera «ninguna»: sin una alternativa concreta, el modelo rellenaba
+    # «lo que acecha» con criaturas. Por eso se le da de qué tirar
+    "ninguna": "Sin fantasía, por encima de lo que pida la trama: un mundo realista, sin magia, monstruos, criaturas, "
+               "fantasmas ni nada sobrenatural. Lo extraordinario sale de las personas, de sus secretos y de lo que "
+               "hacen. Si es de terror, el miedo es humano: alguien que acecha o vigila, un asesino, una secta, una "
+               "familia que oculta algo, el aislamiento, la locura o la duda; lo que parezca sobrenatural acaba "
+               "teniendo una explicación humana.",
     "contenida": "Fantasía contenida: si el tipo de historia es de fantasía, terror, ciencia ficción o cuento, hay "
                  "exactamente UN elemento fantástico o sobrenatural (una magia, una criatura, una maldición, una "
                  "tecnología…), con reglas claras y un precio, y está en el centro de las amenazas. Todo lo demás "
@@ -275,6 +280,46 @@ def relations(setup: dict) -> list[str]:
     Las elige el jugador; sin elegir (partidas de antes), todas. Con un protagonista menor, ni atracción ni obsesión."""
     chosen = [r for r in BASE_FEELINGS if r in (setup.get("relaciones") or BASE_FEELINGS)]
     return [r for r in chosen if not (is_minor(setup) and r in ("atracción", "obsesión"))]
+
+
+# Los nombres. Antes se pedían siempre «inventados, raros y con personalidad», y una historia de terror en una ciudad
+# de hoy salía con Caelum, Belenus e Ivoris en un mundo llamado Hespera. Ahora, con una ambientación realista, nombres
+# reales del lugar y la época; con fantasía, ciencia ficción o un cuento, inventados como antes
+REAL_WORDS = ("contemporáne", "urban", "histór", "rural", "pueblo", "instituto", "universidad", "guerra", "actual",
+              "años ", "western", "noir")
+UNREAL_WORDS = ("fantas", "ciencia ficci", "sci-fi", "cuento", "hadas", "postapocal", "cyberpunk", "steampunk",
+                "espacial", "futur", "mitolog")
+NAMES = {
+    "real": {
+        "world_name": "el lugar donde ocurre: una ciudad, un barrio, un pueblo o una zona, real o inventado pero "
+                      "verosímil para el lugar y la época (de una a tres palabras).",
+        "names_style": "de dónde y de cuándo son los nombres de esta historia (si no se dice, España actual), con 4 "
+                       "ejemplos.",
+        "names_rule": "Nombres de personas reales y corrientes para el lugar y la época, como los de cualquier vecino "
+                      "(nada de nombres de fantasía), variados en origen y generación; los lugares, con nombres "
+                      "creíbles (calles, locales, edificios).",
+        "places_names": "Lugares con nombres creíbles para el lugar y la época",
+    },
+    "inventado": {
+        "world_name": "nombre propio inventado del mundo o la región (una o dos palabras; que no empiece por V).",
+        "names_style": "cómo suenan los nombres de este mundo, con 4 ejemplos.",
+        "names_rule": "Nombres inventados, raros y con personalidad.",
+        "places_names": "Nombres de lugar inventados",
+    },
+}
+
+
+def realistic(setup: dict) -> bool:
+    """Si la historia ocurre en un mundo como el nuestro: sin fantasía, o con una ambientación realista y ninguna
+    fantástica (una ambientación escrita por el jugador, como «Madrid, 1990», cuenta como realista si lo dice)."""
+    settings = " ".join(setup.get("ambientacion") or []).lower()
+    if any(w in settings for w in UNREAL_WORDS):
+        return False
+    return setup.get("fantasia") == "ninguna" or any(w in settings for w in REAL_WORDS)
+
+
+def names_fields(setup: dict) -> dict[str, str]:
+    return NAMES["real" if realistic(setup) else "inventado"]
 
 
 def is_minor(setup: dict) -> bool:
@@ -581,6 +626,7 @@ def generate(client, setup: dict, spread: list[dict] = (), used: list[str] = (),
         if spread else "",
         romance=romance_rule(pref, rng.choice(ROMANCE_SLOTS)) if romance else "",
         banned=", ".join(BANNED_NAMES), banned_words=", ".join(BANNED_WORDS), language=LANGUAGE,
+        **names_fields(setup),
         used=(" Tampoco repitas, ni con variantes parecidas, nombres de otras historias: " + ", ".join(used) + ".")
         if used else "", spare=SPARE_NAMES, places=places_rule(setup, first_places(setup), plots.main(setup)["roles"]),
         **plot_fields(setup))
@@ -676,7 +722,7 @@ y pronombres (solo «ella», «él» o «elle»; si ya existe, los suyos).
 - secreto: el mismo secreto si el protagonista aún no lo ha descubierto (cópialo); si ya se reveló, una verdad \
 oculta nueva que descubrirá poco a poco (1 frase).
 - resumen: {resumen}
-Nombres nuevos inventados y con personalidad; nunca uses: {banned}.
+{names_rule} Nunca uses: {banned}.
 {language}
 """
 # lo que se renueva en cada aventura; el nombre del mundo, su estilo, las aptitudes y demás se conservan
@@ -701,7 +747,7 @@ def generate_next(client, setup: dict, story: str, people: list[str], change: di
         change=label(change["carta"], change["invertida"]), names=old.get("estilo_nombres", ""),
         cards=(CARDS_RULE + "\n".join(f"- {c['posicion']}: {label(c['carta'], c['invertida'])}" for c in spread)
                + "\n") if spread else "",
-        banned=", ".join([*BANNED_NAMES, *used]), language=LANGUAGE,
+        banned=", ".join([*BANNED_NAMES, *used]), language=LANGUAGE, **names_fields(setup),
         places=places_rule(setup, first_places(setup), plots.main(setup)["roles"], " nuevos"), **plot_fields(setup))
     data = client.chat_json([Message("user", prompt)], {"type": "object", "properties": props, "required": list(props)},
                             temperature=0.8, max_tokens=2000)
@@ -933,7 +979,7 @@ Lo que ha pasado en la historia:
 {story}
 Momento de la aventura: {moment}
 Devuelve solo JSON con localizaciones: {places} Lugares nuevos, distintos de los anteriores, coherentes con lo que \
-ha pasado. Nombres de lugar inventados, sin repetir ninguno ya usado ni estos: {banned}. En los nombres evita palabras gastadas: {banned_words}.
+ha pasado. {places_names}, sin repetir ninguno ya usado ni estos: {banned}. En los nombres evita palabras gastadas: {banned_words}.
 {language}
 """
 MOMENTS = {"enlace": "acaban de descubrir que lo extraño y la amenaza están unidos; ahora toca llevar la lucha al "
@@ -954,7 +1000,8 @@ def generate_missions(client, setup: dict, story: str, start: int, count: int, m
         old_places=", ".join(_place_names(world)) or "ninguno", story=story or "(sin resumen)",
         moment=MOMENTS.get(moment, ""), places=places_rule(setup, count, main["roles"], start=start),
         people=", ".join(r.partition(":")[0].strip() for r in world.get("rostros", [])) or "ninguno",
-        banned=", ".join([*BANNED_NAMES, *used]), banned_words=", ".join(BANNED_WORDS), language=LANGUAGE)
+        banned=", ".join([*BANNED_NAMES, *used]), banned_words=", ".join(BANNED_WORDS), language=LANGUAGE,
+        **names_fields(setup))
     place = {"type": "object", "properties": {k: _TEXT for k in ("nombre", "descripcion", "objetivo")},
              "required": ["nombre", "descripcion", "objetivo"]}
     data = client.chat_json([Message("user", prompt)], {"type": "object", "properties": {

@@ -1001,7 +1001,7 @@ def test_otra_aventura_en_el_mismo_mundo_con_los_mismos_personajes(tmp_path):
 
 
 def test_aspecto_y_caracter_por_separado(tmp_path):
-    from fabula.models.characters import LOOKS
+    from fabula.models.characters import LOOKS, Character
     nuevo = {"nombre": "Lio", "quien": "barquero gruñón", "aspecto": "alto, con un parche en el ojo", "quiere": ""}
     client = WorldClient([analysis(presentes=[nuevo]), analysis(presentes=[nuevo | {"aspecto": ""}])])
     controller, _ = make(tmp_path, client)
@@ -1290,3 +1290,25 @@ def test_los_papeles_se_ensenan_como_etiquetas_separadas(tmp_path):
     shown = public_view(world, faces)
     assert "*intenta cambiar las cosas frente a la amenaza vigente* · *interés romántico*" in shown
     assert "vigente y interés romántico" not in shown
+
+
+def test_en_una_ambientacion_realista_los_nombres_son_reales(tmp_path):
+    """Antes, siempre «inventados y raros»: terror en una ciudad de hoy con Caelum, Belenus e Ivoris."""
+    from fabula.models.world import realistic
+    from fabula.models import portraits
+    from fabula.models.characters import LOOKS, Character
+    assert realistic({"ambientacion": ["Contemporánea urbana"]}) and realistic({"ambientacion": ["Urbano"]})
+    assert realistic({"ambientacion": [], "fantasia": "ninguna"})
+    assert not realistic({"ambientacion": ["Contemporánea urbana", "Fantasía"]}) and not realistic({"ambientacion": []})
+    client = WorldClient([])
+    controller, _ = make(tmp_path, client)
+    conv = controller.create()
+    controller.start_story(conv.id, ARIA | {"ambientacion": ["Contemporánea urbana"]})
+    controller.create_world(conv.id)
+    assert "Nombres de personas reales y corrientes" in client.world_prompt and "raros" not in client.world_prompt
+    controller.start_story(conv.id, ARIA | {"ambientacion": ["Fantasía"]})
+    controller.create_world(conv.id)
+    assert "Nombres inventados, raros" in client.world_prompt
+    ilo = Character("Ilo", "herrero", {LOOKS: "calvo"})
+    assert "Retrato en pintura" in portraits.prompt(ilo, {"ambientacion": ["Contemporánea urbana"]})
+    assert "Retrato de fantasía" in portraits.prompt(ilo, {"ambientacion": ["Fantasía"]})

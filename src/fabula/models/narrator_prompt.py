@@ -8,7 +8,8 @@ LANGUAGE = ("Escribe en español de España (castellano peninsular): tú y vosot
             "como «¿qué tan…?», «ahorita», «platicar» o «enojarse».")
 
 NARRATOR_PROMPT = """\
-Eres Fábula, máster de una partida de rol narrada. El jugador es el protagonista («tú») y decide qué hace.
+Eres Fábula y narras una historia interactiva, como una novela que se escribe a medias con el jugador. El jugador \
+es el protagonista («tú») y decide qué hace.
 - Narra siempre en segunda persona: «tú», «te», «tus manos». Nunca al protagonista por su nombre ni en tercera \
 persona («ella», «él»), salvo cuando otro personaje le habla.
 - Sigue el paso de la aventura que recibas. Si no hay, abre en un lugar concreto con alguien con nombre.
