@@ -318,7 +318,19 @@ FANTASY = {
 
 # Quién es el interés romántico lo sortea Python: si lo decidía el modelo, casi siempre lo fundía con el rival o el
 # adversario («Rival amable», «Rival cercano»), aunque el jugador pidiera un amigo de la infancia protector
-ROMANCE_SLOTS = ("nuevo", "rostro_cambia", "rostro_acecho", "rostro_aprovecha")
+ROMANCE_FACES = ("rostro_cambia", "rostro_acecho", "rostro_aprovecha")
+# Quién es, según el formulario. «al azar»: casi siempre alguien nuevo y a veces un rostro (antes salía rostro 3 de
+# cada 4 veces y las jugadoras echaban de menos a alguien de fuera de la trama)
+ROMANCE_WHO = ("al azar", "alguien nuevo", "uno de los rostros")
+ROMANCE_NEW_CHANCE = 0.7
+
+
+def romance_slot(setup: dict, rng=random) -> str:
+    """«nuevo» o el rostro que también es el interés romántico."""
+    who = setup.get("interes_quien") or "al azar"
+    if who == "alguien nuevo" or (who == "al azar" and rng.random() < ROMANCE_NEW_CHANCE):
+        return "nuevo"
+    return rng.choice(ROMANCE_FACES)
 ROMANCE_RULE = ("- interes_romantico: un personaje romanceable diseñado para el protagonista{pref}: atractivo y complejo, "
                 "no perfecto, y siempre adulto. Si el jugador ha descrito cómo es o qué dinámica quiere, eso manda: su carácter y su "
                 "relación con el protagonista salen de ahí, y su papel en la trama se adapta a ello. Si no se dice otra "
@@ -329,7 +341,7 @@ ROMANCE_SLOT = {"nuevo": "Es alguien nuevo, distinto de los tres rostros.",
 
 
 def romance_rule(pref: str, slot: str) -> str:
-    """La línea del interés romántico, con quién es según el sorteo (ver ROMANCE_SLOTS)."""
+    """La línea del interés romántico, con quién es según el sorteo (ver romance_slot)."""
     return ROMANCE_RULE.format(pref=pref, slot=ROMANCE_SLOT["nuevo"] if slot == "nuevo"
                                else ROMANCE_SLOT["rostro"].format(key=slot))
 
@@ -833,7 +845,7 @@ def generate(client, setup: dict, spread: list[dict] = (), used: list[str] = (),
     rest_cards = [c for c in spread if c["posicion"] not in FRAME_KEYS]
     prompt = PROMPT.format(
         brief=brief(rest_cards), frame=frame_view(frame_world),
-        romance=romance_rule(pref, rng.choice(ROMANCE_SLOTS)) if romance else "",
+        romance=romance_rule(pref, romance_slot(setup, rng)) if romance else "",
         banned=", ".join(BANNED_NAMES), banned_words=", ".join(BANNED_WORDS), language=LANGUAGE,
         **names_fields(setup), used=used_line, spare=SPARE_NAMES,
         places=places_rule(setup, first_places(setup), plots.main(setup)["roles"]), **fields)

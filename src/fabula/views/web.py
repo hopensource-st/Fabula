@@ -129,6 +129,7 @@ class StorySetup(BaseModel):
     interes: str = Field(default="", max_length=200)  # interés romántico deseado
     interes_pronombres: Literal["", "ella", "él", "elle"] = ""  # vacío: da igual
     interes_edad: str = Field(default="", max_length=40)  # aproximada; si fuera menor, no se tiene en cuenta
+    interes_quien: Literal["al azar", "alguien nuevo", "uno de los rostros"] = "al azar"
     nombre: str = Field(min_length=1, max_length=60)
     pronombres: Literal["ella", "él", "elle"]
     edad: str = Field(default="", max_length=40)  # aproximada, con sus palabras; menor: para todos los públicos

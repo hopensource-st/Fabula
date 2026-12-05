@@ -212,7 +212,7 @@ ARIA = {"generos": ["Fantasía oscura", "Dark romance"], "tono": "lento y opresi
         "evitar": "arañas", "mecanicas": "sí", "obsesion": "nunca", "fantasia": "contenida", "situacion": "", "amenaza_vigente": "", "amenaza_acecho": "", "interes": "", "interes_pronombres": "", "muerte": "no", "imagenes": "no", "trama": [], "ritmo": "equilibrado", "duracion": "",
         "ambientacion": [], "registro": "", "tramas_libres": {},
         "nombre": "Aria", "pronombres": "ella", "eres": "ladrona que huye de su gremio", "pesa": "", "buscas": "",
-        "aspecto": "pelo rapado", "quien": "", "edad": "", "aptitudes": [], "interes_edad": "", "relaciones": []}
+        "aspecto": "pelo rapado", "quien": "", "edad": "", "aptitudes": [], "interes_edad": "", "interes_quien": "", "relaciones": []}
 
 
 def test_la_historia_elegida_llega_al_narrador_en_cada_turno(tmp_path):
@@ -1255,9 +1255,9 @@ def test_quien_es_el_interes_romantico_lo_sortea_python(tmp_path):
     assert "Es el rostro_acecho: usa exactamente su mismo nombre" in romance_rule("", "rostro_acecho")
     client = WorldClient([])
     controller, _ = make(tmp_path, client)
-    controller.rng.choice = lambda xs: "rostro_cambia" if "nuevo" in xs else xs[0]
+    controller.rng.choice = lambda xs: "rostro_cambia" if "rostro_cambia" in xs else xs[0]
     conv = controller.create()
-    controller.start_story(conv.id, ARIA)
+    controller.start_story(conv.id, ARIA | {"interes_quien": "uno de los rostros"})
     controller.create_world(conv.id)
     assert "Es el rostro_cambia" in client.world_prompt
 
@@ -1422,3 +1422,13 @@ def test_las_cartas_de_las_tensiones_sortean_semillas_de_su_palo():
     offered = conflict_hint({"posicion": "amenaza_acecho", "carta": "La Torre"}, rng).partition("sin copiarla): ")[2]
     assert set(offered.split("; ")) <= everything
     assert conflict_hint({"posicion": "rostro_cambia", "carta": "As de Copas"}, rng) == ""  # no es una tensión
+
+
+def test_el_interes_romantico_casi_siempre_es_alguien_nuevo_salvo_que_se_elija():
+    import random
+    from fabula.models.world import ROMANCE_FACES, romance_slot
+    rng = random.Random(7)
+    slots = [romance_slot({}, rng) for _ in range(1000)]
+    assert 600 < slots.count("nuevo") < 800 and set(slots) - {"nuevo"} <= set(ROMANCE_FACES)  # al azar: unas 7 de 10
+    assert {romance_slot({"interes_quien": "alguien nuevo"}, rng) for _ in range(50)} == {"nuevo"}
+    assert {romance_slot({"interes_quien": "uno de los rostros"}, rng) for _ in range(50)} == set(ROMANCE_FACES)

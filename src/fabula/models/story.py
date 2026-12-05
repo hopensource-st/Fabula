@@ -46,6 +46,7 @@ SETUP_FIELDS = {
     "amenaza_acecho": (STORY, "Tu amenaza al acecho"), "interes": (STORY, "Interés romántico deseado"),
     "interes_pronombres": (STORY, "Pronombres del interés romántico"),
     "interes_edad": (STORY, "Edad del interés romántico"),
+    "interes_quien": (STORY, "Quién es el interés romántico"),
     "nombre": (PLAYER, "Nombre"), "pronombres": (PLAYER, "Pronombres"), "edad": (PLAYER, "Edad"),
     "eres": (PLAYER, "Lo que eres"), "pesa": (PLAYER, "Lo que te pesa"), "buscas": (PLAYER, "Lo que buscas"),
     "aspecto": (PLAYER, "Aspecto"),

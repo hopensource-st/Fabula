@@ -407,6 +407,10 @@
       <label><span>Su edad</span><input type="text" id="interestAge" maxlength="40" placeholder="Opcional" autocomplete="off"></label>
     </div>
     <small id="interestAgeNote" class="minor-note" hidden>El interés romántico tiene que ser una persona adulta.</small>
+    <fieldset id="interestWhoBox">
+      <legend>Quién es el interés romántico <small>(al azar: casi siempre alguien nuevo y, a veces, uno de los personajes principales de la trama)</small></legend>
+      <div class="genres" id="interestWho"></div>
+    </fieldset>
     <details class="machine">
       <summary>Diseña tú el mundo <small>(opcional: responde las que quieras y Fábula completa el resto)</small></summary>
       <label><span>¿Cómo está el mundo?</span><textarea id="wSituation" maxlength="300" rows="2" placeholder="La superficie está cubierta por mares de arena…"></textarea></label>
@@ -654,6 +658,7 @@
   chips($("rhythm"), "radio", "rhythm", ["tranquilo", "equilibrado", "trepidante"], ["equilibrado"]);
   chips($("duration"), "radio", "duration", ["corta", "media", "larga"], ["media"]);
   chips($("obsession"), "radio", "obsession", ["nunca", "a veces", "siempre"], ["a veces"]);
+  chips($("interestWho"), "radio", "interestWho", ["al azar", "alguien nuevo", "uno de los rostros"], ["al azar"]);
   const RELATIONS = ["afinidad", "confianza", "atracción", "obsesión"];  // feelings.BASE
   chips($("relations"), "checkbox", "relation", RELATIONS, RELATIONS);
   const pickedRelations = () => [...storyForm.querySelectorAll('input[name="relation"]:checked')].map((i) => i.value);
@@ -703,6 +708,7 @@
     const minor = isMinor($("pcAge").value);
     $("minorNote").hidden = !minor;
     $("interestRow").hidden = minor;
+    $("interestWhoBox").hidden = minor;
     // la obsesión secreta solo si se sigue la obsesión; con un menor, ni atracción ni obsesión
     $("obsessionBox").hidden = minor || !pickedRelations().includes("obsesión");
     storyForm.querySelectorAll('input[name="relation"]').forEach((i) => {
@@ -725,7 +731,8 @@
     pick("setting", s.ambientacion || []);
     $("settingOther").value = (s.ambientacion || []).find((g) => !SETTINGS.includes(g)) || "";
     for (const [name, key] of [["register", "registro"], ["intensity", "intensidad"], ["fantasy", "fantasia"],
-                               ["rhythm", "ritmo"], ["duration", "duracion"], ["obsession", "obsesion"]])
+                               ["rhythm", "ritmo"], ["duration", "duracion"], ["obsession", "obsesion"],
+                               ["interestWho", "interes_quien"]])
       if (s[key]) pick(name, [s[key]]);
     for (const [id, key] of [["tone", "tono"], ["avoid", "evitar"], ["interest", "interes"], ["interestPron", "interes_pronombres"],
                              ["wSituation", "situacion"], ["wThreat", "amenaza_vigente"], ["wLurking", "amenaza_acecho"],
@@ -749,6 +756,7 @@
       duracion: storyForm.querySelector('input[name="duration"]:checked')?.value || "media",
       evitar: $("avoid").value.trim(), interes: $("interest").value.trim(), interes_pronombres: $("interestPron").value,
       interes_edad: $("interestAge").value.trim(),
+      interes_quien: storyForm.querySelector('input[name="interestWho"]:checked')?.value || "al azar",
       relaciones: pickedRelations(),
       situacion: $("wSituation").value.trim(), amenaza_vigente: $("wThreat").value.trim(),
       amenaza_acecho: $("wLurking").value.trim(),
