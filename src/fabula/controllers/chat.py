@@ -21,7 +21,7 @@ from fabula.models.used_names import UsedNames
 from fabula.models.world import (APTITUDES, INTENSITY, generate_next, DEFINERS, FANTASY, POSITIONS, ROMANCE_ROLE, adventure_kinds, adventure_steps, aptitude_lines, aptitudes,
                                  card_name, custom_feelings, definers, free_names, generate as generate_world, narrator_view, place_line,
                                  is_minor, MINOR_RULE, relations, role_tags, kinds, player_line, public_view, scale_rule, spread_positions, titles, wants_romance,
-                                 DURATIONS, generate_missions, mission_index, reroll_player)
+                                 DURATIONS, generate_missions, mission_index, reroll_player, place_parts)
 
 
 MAX_PRESENT = 3          # personajes en escena con ficha completa para el narrador
@@ -300,6 +300,8 @@ class ChatController:
         world = dict(setup.get("mundo") or {})
         if world and not spoilers:
             world.pop("secreto", None)
+            # de lo fantástico, solo lo que la gente conoce (lo oculto se descubre jugando)
+            world["fantastico"] = [f for f in world.get("fantastico", []) if " (conocido)" in f.partition(" | ")[0]]
         present = set(state.get("presentes", []))
         characters = []
         for c in sorted(story.characters.all(), key=lambda c: (c.name not in present, c.name.lower())):
@@ -337,12 +339,9 @@ class ChatController:
         visited = {v.strip().lower() for v in state.get("visitados", [])}
         places = []
         for entry in world.get("localizaciones", []):
-            name, _, rest = entry.partition(":")
-            desc, _, goal = rest.partition("| Objetivo:")
-            places.append({"nombre": name.strip(), "descripcion": desc.strip(), "objetivo": goal.strip(),
-                           "mision": True})
+            places.append(place_parts(entry) | {"mision": True})
         known = {p["nombre"].lower() for p in places}
-        places += [{"nombre": v, "descripcion": "", "objetivo": "", "mision": False}
+        places += [{"nombre": v, "descripcion": "", "quien": "", "reglas": "", "objetivo": "", "mision": False}
                    for v in state.get("visitados", []) if v.strip().lower() not in known]
         for p in places:
             p["aqui"] = p["nombre"].lower() == here

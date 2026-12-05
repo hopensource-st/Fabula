@@ -56,12 +56,16 @@ SETUP_FIELDS = {
 LINE_LISTS = {"aptitudes": " | "}  # listas de una línea con otro separador (las aptitudes llevan comas)
 WORLD_FIELDS = {"nombre": "Nombre", "situacion": "Situación", "amenaza_vigente": "Amenaza vigente",
                 "amenaza_acecho": "Amenaza al acecho", "estilo_nombres": "Estilo de nombres",
+                # la ficha del mundo (PLAN.md, 13): cómo funciona y sus capas de verdad (la última es el secreto)
+                "manda": "Quién manda", "normas": "Normas", "prohibido": "Lo prohibido",
+                "sustento": "De qué se vive", "medios": "Medios",
+                "todos_saben": "Lo que todos saben", "rumor": "Lo que se rumorea",
                 "objetivo": "Objetivo inicial", "motivo": "Motivo", "ubicacion": "Ubicación inicial",
                 "mision": "Misión", "rostro_mision": "Rostro de la misión",
                 "secreto": "Secreto (solo lo sabe el narrador)", "resumen": "Resumen",
                 "def_eres": "Lo que eres (propuesto)", "def_pesa": "Lo que te pesa (propuesto)",
                 "def_buscas": "Lo que buscas (propuesto)"}
-WORLD_LISTS = {"rostros": "Rostros", "localizaciones": "Lugares de la misión", "sentimientos": "Sentimientos propios",
+WORLD_LISTS = {"rostros": "Rostros", "fantastico": "Lo fantástico", "localizaciones": "Lugares de la misión", "sentimientos": "Sentimientos propios",
                "tirada": "Tirada del mundo", "aptitudes": "Aptitudes del protagonista",
                "aptitudes_ia": "Aptitudes propuestas por Fábula",
                "nombres_libres": "Nombres libres (para la gente nueva)"}

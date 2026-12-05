@@ -277,13 +277,31 @@ WORLD_JSON = {
 }
 
 
+FRAME_JSON = {
+    "reglas": {"manda": "el campanero, que decide cuándo suena la campana", "normas": "nadie sale de noche sin farol",
+               "prohibido": "decir el nombre de un muerto en voz alta: te echan del pueblo",
+               "sustento": "la pesca y el aceite", "medios": "faroles, barcas y campanas"},
+    "capas": {"todos_saben": "la niebla se lleva a quien sale sin luz", "rumor": "los muertos hablan en la niebla",
+              "verdad": "La protagonista ya murió una vez."},
+    "fantastico": [{"que": "la niebla guarda las voces de los muertos", "conocido": True,
+                    "puede": "repetir lo que dijeron", "no_puede": "tocar a nadie con luz",
+                    "precio": "quien la escucha olvida", "dia_a_dia": "faroles en cada puerta",
+                    "amenazas": "avanza cada noche"}],
+}
+
+
 class WorldClient(StoryClient):
     def chat_json(self, messages, schema, temperature=0, max_tokens=500):
         if "ya están usados o prohibidos" in messages[0].content:
             return {"nombres": []}  # renombrado: sin propuestas, el mundo se queda como estaba
-        if "Diseñas el mundo" in messages[0].content:
+        if "Diseñas el marco" in messages[0].content:  # primera llamada del mundo: el marco
+            self.frame_prompt = self.world_prompt = messages[0].content
+            self.frame_schema = schema
+            return WORLD_JSON | FRAME_JSON
+        if "Diseñas el mundo" in messages[0].content:  # segunda: las personas, la misión y los lugares
             self.world_temperature = temperature
-            self.world_prompt = messages[0].content
+            self.people_prompt = messages[0].content
+            self.world_prompt = getattr(self, "frame_prompt", "") + messages[0].content  # lo que ve el mundo entero
             self.world_schema = schema
             return WORLD_JSON
         return super().chat_json(messages, schema, temperature, max_tokens)
@@ -530,7 +548,7 @@ def test_lugares_del_panel_con_estas_aqui_visitados_y_descubiertos(tmp_path):
     play(controller, conv.id, "dos")
     places = {p["nombre"]: p for p in controller.sheets(conv.id)["lugares"]}
     assert places["El Muelle Mudo"] | {} == {"nombre": "El Muelle Mudo", "descripcion": "tablones húmedos y faroles apagados",
-                                            "objetivo": "recoger aceite", "mision": True, "aqui": False, "visitado": True}
+                                            "quien": "", "reglas": "", "objetivo": "recoger aceite", "mision": True, "aqui": False, "visitado": True}
     assert not places["La Abadía"]["visitado"]
     assert places["Taberna del Ahogado"]["aqui"] and not places["Taberna del Ahogado"]["mision"]  # descubierto
 
@@ -1312,3 +1330,73 @@ def test_en_una_ambientacion_realista_los_nombres_son_reales(tmp_path):
     ilo = Character("Ilo", "herrero", {LOOKS: "calvo"})
     assert "Retrato en pintura" in portraits.prompt(ilo, {"ambientacion": ["Contemporánea urbana"]})
     assert "Retrato de fantasía" in portraits.prompt(ilo, {"ambientacion": ["Fantasía"]})
+
+
+# --- la ficha del mundo (PLAN.md, 13) ---
+
+def test_el_mundo_se_crea_en_dos_llamadas_marco_y_personas(tmp_path):
+    client = WorldClient([analysis()])
+    controller, _ = make(tmp_path, client)
+    conv = controller.create()
+    controller.start_story(conv.id, ARIA)
+    controller.create_world(conv.id)
+    # primero el marco: cómo funciona, sus capas de verdad y lo fantástico
+    assert "reglas" in client.frame_schema["properties"] and "fantastico" in client.frame_schema["properties"]
+    assert "rostro_aprovecha" not in client.frame_schema["properties"]
+    # después, sobre ese marco, las personas, la misión y los lugares
+    assert "El marco:" in client.people_prompt and "nadie sale de noche sin farol" in client.people_prompt
+    assert "la niebla guarda las voces de los muertos" in client.people_prompt
+    assert "Si algo choca, manda este orden" in client.people_prompt  # un solo orden de prioridad
+    assert "por encima de todo" not in client.world_prompt
+    assert "reglas" in client.world_schema["properties"]["localizaciones"]["items"]["properties"]
+
+
+def test_sin_fantasia_no_se_pide_nada_fantastico(tmp_path):
+    client = WorldClient([analysis()])
+    controller, _ = make(tmp_path, client)
+    conv = controller.create()
+    controller.start_story(conv.id, ARIA | {"fantasia": "ninguna"})
+    controller.create_world(conv.id)
+    assert "fantastico" not in client.frame_schema["properties"]
+    assert "capas" in client.frame_schema["properties"]  # las reglas y los secretos, en todas las historias
+
+
+def test_la_ficha_del_mundo_se_guarda_y_la_recibe_el_narrador(tmp_path):
+    from fabula.models.world import narrator_view
+    client = WorldClient([analysis()])
+    controller, _ = make(tmp_path, client)
+    conv = controller.create()
+    controller.start_story(conv.id, ARIA)
+    controller.create_world(conv.id)
+    world = controller.story(conv.id).load_setup()["mundo"]  # releído de historia.md
+    assert world["prohibido"].startswith("decir el nombre de un muerto")
+    assert world["rumor"] == "los muertos hablan en la niebla"
+    assert world["secreto"] == "La protagonista ya murió una vez."  # la tercera capa
+    assert world["fantastico"][0].startswith("la niebla guarda las voces de los muertos (conocido)")
+    view = narrator_view(world)
+    assert "Cómo funciona: Quién manda: el campanero" in view and "no inventes nada más imposible" in view
+
+
+def test_lo_fantastico_oculto_no_sale_en_el_panel_sin_spoilers(tmp_path):
+    client = WorldClient([analysis()])
+    controller, _ = make(tmp_path, client)
+    conv = controller.create()
+    controller.start_story(conv.id, ARIA)
+    controller.create_world(conv.id)
+    story = controller.story(conv.id)
+    setup = story.load_setup()
+    setup["mundo"]["fantastico"].append("un pacto con la niebla (oculto) | Precio: un recuerdo")
+    story.save_setup(setup)
+    assert len(controller.sheets(conv.id)["mundo"]["fantastico"]) == 1
+    assert len(controller.sheets(conv.id, spoilers=True)["mundo"]["fantastico"]) == 2
+
+
+def test_los_lugares_llevan_quien_y_reglas():
+    from fabula.models.world import _places, place_parts
+    line = _places([{"nombre": "El Muelle Mudo", "descripcion": "muelle con faroles rotos", "quien": "Orsk",
+                     "reglas": "nadie pesca de noche", "objetivo": "recoger aceite"}])[0]
+    assert line == ("El Muelle Mudo: muelle con faroles rotos | Quién: Orsk | Reglas: nadie pesca de noche "
+                    "| Objetivo: recoger aceite")
+    assert place_parts(line) == {"nombre": "El Muelle Mudo", "descripcion": "muelle con faroles rotos",
+                                 "quien": "Orsk", "reglas": "nadie pesca de noche", "objetivo": "recoger aceite"}
+    assert place_parts("La Abadía: campanas | Objetivo: el badajo")["objetivo"] == "el badajo"  # los de antes

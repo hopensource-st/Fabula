@@ -1817,6 +1817,17 @@
       field("Empezaste en", [(w.ubicacion || "").replace(/[.\s]+$/, ""), w.objetivo].filter(Boolean).join(": ")), field("Misión", w.mision),
       field("Tu objetivo ahora", data.objetivo), field("Ahora estás en", data.lugar), field("Secreto", w.secreto, "secret"),
       field("Paso de la aventura", data.paso, "secret")));
+    // la ficha del mundo (PLAN.md, 13): cómo funciona, lo que se sabe y lo fantástico (lo oculto, solo con spoilers)
+    const rules = [["Quién manda", w.manda], ["Normas", w.normas], ["Lo prohibido", w.prohibido],
+                   ["De qué se vive", w.sustento], ["Medios", w.medios], ["Lo que todos saben", w.todos_saben],
+                   ["Lo que se rumorea", w.rumor]].filter(([, v]) => v);
+    const fantastic = (w.fantastico || []).map(f => {
+      const [what, ...parts] = f.split(" | ");
+      return field(what.replace(" (conocido)", "").replace(" (oculto)", " · oculto"), parts.join(" · "),
+                   what.includes("(oculto)") ? "secret" : undefined);
+    });
+    if (rules.length || fantastic.length)
+      cards.push(card(el("h3", null, "Cómo funciona el mundo"), ...rules.map(([t, v]) => field(t, v)), ...fantastic));
     return cards;
   }
 
@@ -1880,7 +1891,8 @@
     if (p.aqui) h.append(el("span", "badge scene", "Estás aquí"));
     else if (p.visitado) h.append(el("span", "badge", "Visitado"));
     if (!p.mision) h.append(el("span", "badge", "Descubierto"));
-    return card(h, p.descripcion && el("p", null, p.descripcion), field("Objetivo de la misión", p.objetivo));
+    return card(h, p.descripcion && el("p", null, p.descripcion), field("Quién lo controla", p.quien),
+      field("Sus reglas", p.reglas), field("Objetivo de la misión", p.objetivo));
   }
 
   function historyCards(data) {

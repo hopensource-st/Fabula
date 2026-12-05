@@ -87,10 +87,16 @@ def face_name(world: dict, roles: dict[str, str], key: str) -> str:
 
 
 def places_rule(setup: dict, count: int, roles: dict[str, str], new: str = "", start: int = 0) -> str:
-    """Qué lugares pedir: sin duración, 3 para la misión; con duración, uno por mini-misión, cada uno ligado a su rostro."""
-    goals = f"objetivo (qué hay que conseguir allí: {plots.main(setup)['objetivos']})"
-    text = (f"{count} lugares{new} para la misión, en orden, con nombre, descripcion visual (menos de 15 palabras) "
-            f"y {goals}.")
+    """Qué lugares pedir: sin duración, 3 para la misión; con duración, uno por mini-misión, cada uno ligado a su rostro.
+    Antes eran solo nombre, descripción y objetivo; ahora, con su tipo, quién lo controla y sus reglas (PLAN.md, 13)."""
+    # «en una frase, con qué o a quién»: con el prompt de lugares más largo, gemma dejaba el objetivo en un verbo suelto
+    goals = (f"objetivo (qué hay que conseguir allí, en una frase con qué o a quién: "
+             f"{plots.main(setup)['objetivos']})")
+    text = (f"{count} lugares{new} para la misión, en orden. De cada uno: nombre; descripcion (qué tipo de sitio es, "
+            "propio de la ambientación y del marco, y un detalle concreto que lo haga memorable; menos de 20 "
+            "palabras); quien (quién lo controla o lo frecuenta); reglas (quién puede entrar, o qué no se puede hacer "
+            f"allí y qué pasa si lo haces); y {goals}. Variados: no todos interiores, ni todos ruinas o sótanos; si "
+            "alguno tiene que ver con lo fantástico o con el secreto, que se note en su detalle o en sus reglas.")
     duration = setup.get("duracion")
     if duration not in DURATIONS:
         return text
@@ -112,19 +118,52 @@ _FEELING = {"type": "object", "properties": {"nombre": _TEXT, "oculto": {"type":
             "required": ["nombre", "oculto"]}
 
 
-def schema(romance: bool, positions: list[str] = ()) -> dict:
-    """Forma exacta del JSON. Con romance, se pide además el interés romántico; con tirada, una lectura por carta."""
+_PLACE = {"type": "object", "properties": {k: _TEXT for k in ("nombre", "descripcion", "quien", "reglas", "objetivo")},
+          "required": ["nombre", "descripcion", "quien", "reglas", "objetivo"]}
+# La ficha del mundo (PLAN.md, 13): cómo funciona, sus capas de verdad y, si lo hay, lo fantástico
+RULES = {"manda": "Quién manda", "normas": "Normas", "prohibido": "Lo prohibido", "sustento": "De qué se vive",
+         "medios": "Medios"}
+LAYERS = {"todos_saben": "Lo que todos saben", "rumor": "Lo que se rumorea"}  # la tercera capa, la verdad, es el secreto
+_FANTASTIC = {"type": "object", "properties": {
+    **{k: _TEXT for k in ("que", "puede", "no_puede", "precio", "dia_a_dia", "amenazas")},
+    "conocido": {"type": "boolean"}},
+    "required": ["que", "conocido", "puede", "no_puede", "precio", "dia_a_dia", "amenazas"]}
+# cuántas cosas imposibles caben según el nivel de fantasía (ninguna: el campo no se pide)
+FANTASTIC_COUNT = {"contenida": "exactamente 1", "equilibrada": "2 o 3", "desbordante": "3"}
+FRAME_KEYS = ["nombre", "situacion", "amenaza_vigente", "amenaza_acecho", "estilo_nombres", "reglas", "capas",
+              "fantastico"]
+
+
+def fantasy_level(setup: dict) -> str:
+    return setup.get("fantasia") if setup.get("fantasia") in FANTASY else "contenida"
+
+
+def frame_schema(setup: dict, positions: list[str] = ()) -> dict:
+    """El JSON de la primera llamada: el marco del mundo."""
     props = {
         "nombre": _TEXT, "situacion": _TEXT, "amenaza_vigente": _TEXT, "amenaza_acecho": _TEXT,
         "estilo_nombres": _TEXT,
+        "reglas": {"type": "object", "properties": {k: _TEXT for k in RULES}, "required": list(RULES)},
+        "capas": {"type": "object", "properties": {k: _TEXT for k in (*LAYERS, "verdad")},
+                  "required": [*LAYERS, "verdad"]},
+    }
+    if fantasy_level(setup) in FANTASTIC_COUNT:
+        props["fantastico"] = {"type": "array", "items": _FANTASTIC}
+    if positions:
+        props["lecturas"] = {"type": "object", "properties": {k: _TEXT for k in positions}, "required": list(positions)}
+    return {"type": "object", "properties": props, "required": list(props)}
+
+
+def schema(romance: bool, positions: list[str] = ()) -> dict:
+    """El JSON de la segunda llamada: personas, misión y lugares sobre el marco. Con romance, se pide además el
+    interés romántico; con tirada, una lectura por carta."""
+    props = {
         **{key: _PERSON for key in ROLES},
         "arranque": {"type": "object", "properties": {k: _TEXT for k in ("objetivo", "motivo", "ubicacion")},
                      "required": ["objetivo", "motivo", "ubicacion"]},
         "mision": {"type": "object", "properties": {"descripcion": _TEXT, "rostro": _TEXT},
                    "required": ["descripcion", "rostro"]},
-        "localizaciones": {"type": "array", "items": {"type": "object", "properties": {
-            k: _TEXT for k in ("nombre", "descripcion", "objetivo")}, "required": ["nombre", "descripcion", "objetivo"]}},
-        "secreto": _TEXT,
+        "localizaciones": {"type": "array", "items": _PLACE},
         "resumen": _TEXT,
         "aptitudes": {"type": "object", "properties": {n.lower(): {"type": "integer"} for n in APTITUDES.values()},
                       "required": [n.lower() for n in APTITUDES.values()]},
@@ -141,23 +180,55 @@ def schema(romance: bool, positions: list[str] = ()) -> dict:
     return {"type": "object", "properties": props, "required": list(props)}
 
 
-PROMPT = """\
-Diseñas el mundo inicial de una historia interactiva. El mundo se define por dos tensiones (la que ya está \
-y la que se avecina) y por las personas que se mueven a su alrededor. Original, concreto y con algo en juego desde el principio.
-Tipo de historia: {genres}. {tone}
-EL TIPO DE HISTORIA MARCA EL TONO Y LA ESCALA, por encima de todo lo demás. {scale}
-{plot}
-{fantasy}
+# Lo que manda cuando algo choca, escrito una sola vez (PLAN.md, 13): antes varias partes decían «por encima de todo»
+PRIORITY = ("Si algo choca, manda este orden: 1) lo que pide el jugador y lo que hay que evitar; 2) dónde ocurre y "
+            "cuánto de lo imposible hay; 3) el tono y la escala; 4) la trama; 5) las cartas, que solo inspiran.")
+# lo que reciben las dos llamadas del mundo, en el orden de PRIORITY
+BRIEF = """\
+Tipo de historia: {genres}.
+{priority}
+1. Lo que pide el jugador. Protagonista: {player}.
+{minor}{answers}{avoid}2. Dónde y cuánto de lo imposible. {where} {fantasy}
+3. Tono y escala. {tone} {scale}
+4. {plot}
 Concreto y sin grandilocuencia: ni metáforas hechas realidad (lágrimas, esperanza, almas o recuerdos convertidos \
 en cosas), ni profecías, ni elegidos. Las amenazas y los rostros tienen motivos humanos, a la escala de la historia.
-Protagonista: {player}.
-{minor}{answers}{cards}
+{cards}"""
+
+# Primera llamada: el marco. Dónde, cómo funciona, qué se esconde y lo fantástico, antes que nadie se mueva en él
+FRAME_PROMPT = """\
+Diseñas el marco de una historia interactiva: dónde ocurre, cómo funciona ese mundo y qué se esconde en él. Después, \
+sobre este marco, se crearán los personajes, la misión y los lugares. Original, concreto y con algo en juego.
+{brief}
 Devuelve solo JSON:
 - nombre: {world_name}
 - situacion: cómo está el mundo ahora y por qué (2 frases). No menciones géneros, tono ni al protagonista.
 - amenaza_vigente: {vigente}, a la escala de la historia (1 frase).
 - amenaza_acecho: {acecho} (1 frase).
 - estilo_nombres: {names_style}
+- reglas: cómo funciona este mundo, una frase concreta para cada cosa: manda (quién manda de verdad y cómo), \
+normas (lo que todos hacen o respetan, escrito o no), prohibido (lo que está prohibido o mal visto, y qué le pasa \
+a quien lo hace), sustento (de qué vive la gente), medios (qué tecnología, transporte y comunicaciones hay).
+- capas: tres capas de verdad, una frase cada una: todos_saben (lo que sabe todo el mundo), rumor (lo que se \
+rumorea, medio cierto), verdad (lo que de verdad pasa: el secreto que el protagonista descubrirá poco a poco).
+{fantastic}{names_rule} Nunca uses: {banned}.{used} En los nombres de lugares evita palabras gastadas: {banned_words}.
+{language}
+"""
+FANTASTIC_FIELD = ("- fantastico: {count} cosa(s) imposible(s) de este mundo, y ninguna más. De cada una: que (qué es, "
+                   "concreto), conocido (true si la gente sabe que existe; false si es secreto o casi nadie lo cree), "
+                   "puede (lo que puede hacer), no_puede (sus límites), precio (lo que cuesta usarlo o convivir con "
+                   "ello), dia_a_dia (cómo se nota en la vida diaria) y amenazas (qué tiene que ver con las "
+                   "amenazas).\n")
+
+# Segunda llamada: sobre el marco ya decidido, las personas, la misión y los lugares
+PROMPT = """\
+Diseñas el mundo inicial de una historia interactiva sobre un marco que ya está decidido: respétalo (sus reglas, \
+lo que se sabe y lo que se esconde, y lo fantástico, si lo hay). Ahora toca quién se mueve en él: tres rostros \
+alrededor de las dos tensiones, la misión y los lugares.
+{brief}
+El marco:
+{frame}
+Devuelve solo JSON:
 - rostro_aprovecha (su papel): {rostro_aprovecha}.
 - rostro_acecho (su papel): {rostro_acecho}.
 - rostro_cambia (su papel): {rostro_cambia}.
@@ -168,7 +239,6 @@ quiere; oculta (un secreto suyo o una intención que no confiesa); pronombres (s
 - arranque: objetivo, motivo y ubicacion con los que empieza el protagonista.
 - mision: descripcion de {mision}, y rostro (su nombre).
 - localizaciones: {places}
-- secreto: una verdad oculta del mundo que el protagonista descubrirá poco a poco (1 frase).
 - resumen: dos frases con esta forma: {resumen}
 - aptitudes: puntos de 0 a 3 del protagonista en cada aptitud, que entre las cuatro suman 4, según quién es: ingenio (resolución, inteligencia), vigor (fuerza, agilidad, habilidad manual), empatía (carisma, persuasión, entender a la gente) y saber (conocimientos prácticos, oficio).
 - definidores: tres frases cortas en primera persona, cada una con dos caras (lo que le ayuda también le complica), sin describir su aspecto: eres (su oficio o su don), pesa (su pasado o su herida), buscas (su deseo). Si el protagonista ya los tiene, cópialos.
@@ -178,8 +248,9 @@ hombre), con el estilo de nombres y distintos de todos los demás de este mundo.
 confianza, atracción y obsesión (por ejemplo miedo, rencor, lealtad, deuda, envidia): nombre (una palabra en \
 minúscula) y oculto (true si es algo que los personajes esconderían).
 Los rostros muy distintos entre sí: mezcla edades, géneros, complexiones y orígenes, \
-y que sus nombres no se parezcan (ni la misma inicial ni el mismo sonido).
-{names_rule} Nunca uses: {banned}.{used} \
+y que sus nombres no se parezcan (ni la misma inicial ni el mismo sonido). Cada rostro encaja en las reglas del \
+marco: dónde está en quién manda, qué normas sigue o rompe, qué sabe de las capas de verdad.
+{names_rule} Usa el estilo de nombres del marco. Nunca uses: {banned}.{used} \
 En los nombres de lugares evita palabras gastadas: {banned_words}.
 {language}
 """
@@ -202,10 +273,11 @@ SCALE = {
             "malentendido) y los motivos también (orgullo, celos, timidez, miedo al cambio, un deseo). Nada de guerras, "
             "plagas, hambre, escasez ni miseria; nadie muere. Los «rostros» no son villanos: tienen sus razones.",
     "drama": "La tensión y el peligro son reales, con motivos como poder, miedo, amor, deseo, culpa, venganza o "
-             "supervivencia. Varía los conflictos: secretos de familia, crímenes, pasiones, traiciones, lo "
-             "sobrenatural, misterios. Evita lo de siempre: escasez, deudas, cosechas, suministros, mercados, "
+             "supervivencia. Varía los conflictos: secretos de familia, crímenes, pasiones, traiciones, misterios "
+             "(y lo sobrenatural, solo si la fantasía lo permite). Evita lo de siempre: escasez, deudas, cosechas, suministros, mercados, "
              "contratos, burocracia, crisis económica, plagas o enfermedades.",
-    "cuento oscuro": "Es un cuento oscuro, como los cuentos antiguos: hay maravilla y magia, pero el peligro es real. "
+    "cuento oscuro": "Es un cuento oscuro, como los cuentos antiguos: hay maravilla (tanta como permita la fantasía), pero el "
+                     "peligro es real. "
                      "Lobos que muerden, brujas que cobran, pactos con un precio terrible, niños que se pierden en el "
                      "bosque. Las amenazas y los rostros salen de los cuentos, contados en serio: brujas, hadas que "
                      "engañan, bosques vivos, maldiciones, criaturas, reyes crueles, madrastras, deseos concedidos "
@@ -225,18 +297,22 @@ REGISTERS = {"amable": "cozy", "drama": "drama", "melancolico": "melancolico", "
 FANTASY = {
     # el terror se iba a los monstruos aunque se eligiera «ninguna»: sin una alternativa concreta, el modelo rellenaba
     # «lo que acecha» con criaturas. Por eso se le da de qué tirar
-    "ninguna": "Sin fantasía, por encima de lo que pida la trama: un mundo realista, sin magia, monstruos, criaturas, "
+    "ninguna": "Sin fantasía: un mundo realista, sin magia, monstruos, criaturas, "
                "fantasmas ni nada sobrenatural. Lo extraordinario sale de las personas, de sus secretos y de lo que "
                "hacen. Si es de terror, el miedo es humano: alguien que acecha o vigila, un asesino, una secta, una "
                "familia que oculta algo, el aislamiento, la locura o la duda; lo que parezca sobrenatural acaba "
                "teniendo una explicación humana.",
-    "contenida": "Fantasía contenida: si el tipo de historia es de fantasía, terror, ciencia ficción o cuento, hay "
-                 "exactamente UN elemento fantástico o sobrenatural (una magia, una criatura, una maldición, una "
-                 "tecnología…), con reglas claras y un precio, y está en el centro de las amenazas. Todo lo demás "
-                 "es cotidiano y creíble.",
-    "equilibrada": "Fantasía equilibrada: varios elementos fantásticos o sobrenaturales, cada uno con reglas, límites "
-                   "y un precio; la vida diaria sigue siendo creíble.",
-    "desbordante": "Fantasía libre y extraña, pero coherente: cada maravilla tiene reglas y consecuencias concretas.",
+    # «contenida» decía «si el tipo de historia es de fantasía, terror…», y con «Ambientación: Fantasía» pedía a la vez
+    # un mundo de fantasía y un solo elemento: ahora cada nivel dice qué existe, sea cual sea la ambientación
+    "contenida": "Lo imposible, contenido: el mundo es normal (el propio de su ambientación), pero hay UNA sola cosa "
+                 "imposible: una magia, una criatura, una maldición, una tecnología… Es secreta, rara o casi nadie "
+                 "cree en ella, tiene reglas claras y un precio, y está en el centro de las amenazas. Nada más es "
+                 "fantástico.",
+    "equilibrada": "Lo fantástico forma parte de la vida: dos o tres cosas imposibles que la gente conoce (una magia "
+                   "de oficio, unas criaturas, un pueblo distinto…), cada una con límites claros y un precio. La vida "
+                   "diaria sigue siendo creíble.",
+    "desbordante": "Un mundo extraño donde casi todo es posible, pero coherente: varias cosas imposibles, cada una con "
+                   "reglas y consecuencias concretas.",
 }
 
 # Quién es el interés romántico lo sortea Python: si lo decidía el modelo, casi siempre lo fundía con el rival o el
@@ -436,13 +512,17 @@ def _person(data, role: str) -> dict | None:
 
 
 def _places(items, limit: int = 3) -> list[str]:
-    """«Nombre: descripción | Objetivo: …», sin nombres repetidos."""
+    """«Nombre: descripción | Quién: … | Reglas: … | Objetivo: …», sin nombres repetidos (el objetivo, siempre al
+    final: los pasos de la aventura lo buscan ahí)."""
     out, seen = [], set()
     for item in items or []:
         if not isinstance(item, dict) or not (name := _text(item.get("nombre", ""), 6)) or name.lower() in seen:
             continue
         seen.add(name.lower())
-        line = f"{name}: {_text(item.get('descripcion', ''), 20)}".rstrip(": .")
+        line = f"{name}: {_text(item.get('descripcion', ''), 25)}".rstrip(": .")
+        for key, title in (("quien", "Quién"), ("reglas", "Reglas")):
+            if item.get(key):
+                line += f" | {title}: {_text(item[key], 20)}"
         if item.get("objetivo"):
             line += f" | Objetivo: {_text(item['objetivo'], 15)}"
         out.append(line)
@@ -554,6 +634,71 @@ def _similar(a: str, b: str) -> bool:
     return bool(words_a and words_b) and len(words_a & words_b) >= 0.6 * min(len(words_a), len(words_b))
 
 
+def _fantastic(items) -> list[str]:
+    """«Qué es (conocido) | Puede: … | No puede: … | Precio: … | Día a día: … | Amenazas: …», una por cosa imposible."""
+    out = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict) or not (what := _text(item.get("que", ""), 20)):
+            continue
+        line = f"{what} ({'conocido' if item.get('conocido') is True else 'oculto'})"
+        for key, title in (("puede", "Puede"), ("no_puede", "No puede"), ("precio", "Precio"),
+                           ("dia_a_dia", "Día a día"), ("amenazas", "Amenazas")):
+            if item.get(key):
+                line += f" | {title}: {_text(item[key], 20)}"
+        out.append(line)
+    return out[:3]
+
+
+def parse_frame(data: dict) -> dict:
+    """El marco del mundo: cómo funciona, sus capas de verdad (la última es el secreto) y lo fantástico. Vacío lo que
+    no venga (los mundos de antes no tienen nada de esto, salvo el secreto)."""
+    rules = data.get("reglas") if isinstance(data.get("reglas"), dict) else {}
+    layers = data.get("capas") if isinstance(data.get("capas"), dict) else {}
+    frame = {k: _text(rules.get(k, ""), 25) for k in RULES} | {k: _text(layers.get(k, ""), 30) for k in LAYERS}
+    frame["secreto"] = _text(layers.get("verdad") or data.get("secreto", ""), 30)
+    frame["fantastico"] = _fantastic(data.get("fantastico"))
+    for key in ("nombre", "situacion", "amenaza_vigente", "amenaza_acecho", "estilo_nombres"):
+        frame.setdefault(key, _text(data.get(key, ""), 50 if key == "situacion" else 30))
+    return frame
+
+
+def where_line(setup: dict) -> str:
+    """Dónde ocurre: nuestro mundo o uno inventado (PLAN.md, 13)."""
+    settings = ", ".join(setup.get("ambientacion") or []) or "la que encaje con la historia"
+    if realistic(setup):
+        return (f"Ocurre en nuestro mundo ({settings}): lugares, época, costumbres y nombres reales o "
+                "verosímiles.")
+    return f"Ocurre en un mundo inventado ({settings}), con su propia geografía, costumbres y nombres."
+
+
+def frame_view(world: dict) -> str:
+    """El marco ya decidido, para la segunda llamada: nombre, situación, tensiones, reglas, capas y lo fantástico."""
+    return "\n".join(filter(None, [
+        f"Lugar: {world.get('nombre', '')}. {world.get('situacion', '')}",
+        f"Amenaza vigente: {world.get('amenaza_vigente', '')}",
+        f"Amenaza al acecho: {world.get('amenaza_acecho', '')}",
+        f"Estilo de nombres: {world.get('estilo_nombres', '')}",
+        rules_line(world), layers_line(world, secret=True), fantastic_line(world),
+    ]))
+
+
+def rules_line(world: dict) -> str:
+    parts = [f"{title}: {world[k].rstrip('. ')}" for k, title in RULES.items() if world.get(k)]
+    return ("Cómo funciona: " + ". ".join(parts) + ".") if parts else ""
+
+
+def layers_line(world: dict, secret: bool = False) -> str:
+    parts = [f"{title}: {world[k].rstrip('. ')}" for k, title in LAYERS.items() if world.get(k)]
+    if secret and world.get("secreto"):
+        parts.append(f"La verdad (secreta): {world['secreto'].rstrip('. ')}")
+    return ". ".join(parts) + "." if parts else ""
+
+
+def fantastic_line(world: dict) -> str:
+    items = world.get("fantastico") or []
+    return ("Lo fantástico (solo esto; no inventes nada más imposible): " + " / ".join(items)) if items else ""
+
+
 def parse(data: dict, roles: dict[str, str] = ROLES) -> tuple[dict, list[dict]]:
     """Respuesta del modelo → (mundo, rostros). Los rostros se guardan como fichas de personaje.
     `roles`: el papel de cada rostro, que depende de la trama."""
@@ -572,7 +717,7 @@ def parse(data: dict, roles: dict[str, str] = ROLES) -> tuple[dict, list[dict]]:
         "ubicacion": _text(start.get("ubicacion", ""), 25),
         "mision": _text(mission.get("descripcion", ""), 35),
         "rostro_mision": _text(mission.get("rostro", ""), 4),
-        "secreto": _text(data.get("secreto", ""), 30),
+        **parse_frame(data),
         "resumen": _text(data.get("resumen", ""), 50),
         "rostros": [f"{p['nombre']}: {p['papel']}" for p in faces],
         "localizaciones": _places(data.get("localizaciones")),
@@ -617,24 +762,61 @@ def generate(client, setup: dict, spread: list[dict] = (), used: list[str] = (),
     if setup.get("quien"):  # lo describió el jugador: todo lo demás se crea alrededor
         player += (". El jugador lo ha descrito así; el mundo, los rostros, la misión y los definidores que propongas "
                    "deben encajar con ello, sea su aspecto, su carácter o el papel que tiene en la historia")
+    fields = plot_fields(setup)
+    used_line = (" Tampoco repitas, ni con variantes parecidas, nombres de otras historias: " + ", ".join(used) + "."
+                 if used else "")
+
+    def brief(cards: list[dict]) -> str:
+        return BRIEF.format(
+            genres=kinds(setup), priority=PRIORITY, player=player,
+            minor=MINOR_RULE + "\n" if is_minor(setup) else "",
+            answers=("Sus ideas para el mundo (respétalas y complétalas):\n" + "\n".join(answers) + "\n")
+            if answers else "",
+            avoid=f"Evita por completo: {setup['evitar']}.\n" if setup.get("evitar") else "",
+            where=where_line(setup), fantasy=FANTASY[fantasy_level(setup)],
+            tone=tone.replace(f"Evita por completo: {setup.get('evitar')}.", "").strip(),  # el «evitar», en el punto 1
+            scale=scale_rule(setup), plot=fields["plot"],
+            cards=(CARDS_RULE + "\n".join(f"- {c['posicion']}: {label(c['carta'], c['invertida'])}" for c in cards)
+                   + "\n") if cards else "")
+
+    # 1) el marco, con las cartas de cómo está el mundo y de sus amenazas
+    frame_cards = [c for c in spread if c["posicion"] in FRAME_KEYS]
+    level = fantasy_level(setup)
+    frame_prompt = FRAME_PROMPT.format(
+        brief=brief(frame_cards), vigente=fields["vigente"], acecho=fields["acecho"],
+        fantastic=FANTASTIC_FIELD.format(count=FANTASTIC_COUNT[level]) if level in FANTASTIC_COUNT else "",
+        banned=", ".join(BANNED_NAMES), banned_words=", ".join(BANNED_WORDS), used=used_line, language=LANGUAGE,
+        **names_fields(setup))
+    written = [0]  # lo que lleva escrito el marco, para que el avance siga contando en la segunda llamada
+
+    def frame_progress(n: int) -> None:
+        written[0] = n
+        on_progress(n)
+
+    # temperatura alta: aquí sí se busca creatividad, y que «Otro mundo» dé algo distinto
+    frame = client.chat_json([Message("user", frame_prompt)],
+                             frame_schema(setup, [c["posicion"] for c in frame_cards]), temperature=0.8,
+                             max_tokens=1200, **_progress(client, frame_progress if on_progress else None))
+    if not isinstance(frame, dict):
+        raise ValueError("la respuesta no es un objeto JSON")
+    frame_world = parse_frame(frame)
+
+    # 2) sobre el marco, las personas, la misión y los lugares
+    rest_cards = [c for c in spread if c["posicion"] not in FRAME_KEYS]
     prompt = PROMPT.format(
-        genres=kinds(setup), tone=tone,
-        fantasy=FANTASY.get(setup.get("fantasia"), FANTASY["contenida"]),
-        player=player, scale=scale_rule(setup), minor=MINOR_RULE + "\n" if is_minor(setup) else "",
-        answers=("Ideas del jugador (respétalas y complétalas):\n" + "\n".join(answers) + "\n") if answers else "",
-        cards=(CARDS_RULE + "\n".join(f"- {c['posicion']}: {label(c['carta'], c['invertida'])}" for c in spread) + "\n")
-        if spread else "",
+        brief=brief(rest_cards), frame=frame_view(frame_world),
         romance=romance_rule(pref, rng.choice(ROMANCE_SLOTS)) if romance else "",
         banned=", ".join(BANNED_NAMES), banned_words=", ".join(BANNED_WORDS), language=LANGUAGE,
-        **names_fields(setup),
-        used=(" Tampoco repitas, ni con variantes parecidas, nombres de otras historias: " + ", ".join(used) + ".")
-        if used else "", spare=SPARE_NAMES, places=places_rule(setup, first_places(setup), plots.main(setup)["roles"]),
-        **plot_fields(setup))
-    # temperatura alta: aquí sí se busca creatividad, y que «Otro mundo» dé algo distinto
-    data = client.chat_json([Message("user", prompt)], schema(romance, [c["posicion"] for c in spread]),
-                            temperature=0.8, max_tokens=2000, **_progress(client, on_progress))
+        **names_fields(setup), used=used_line, spare=SPARE_NAMES,
+        places=places_rule(setup, first_places(setup), plots.main(setup)["roles"]), **fields)
+    data = client.chat_json([Message("user", prompt)], schema(romance, [c["posicion"] for c in rest_cards]),
+                            temperature=0.8, max_tokens=2000,
+                            **_progress(client, (lambda n: on_progress(written[0] + n)) if on_progress else None))
     if not isinstance(data, dict):
         raise ValueError("la respuesta no es un objeto JSON")
+    readings = {**(frame.get("lecturas") if isinstance(frame.get("lecturas"), dict) else {}),
+                **(data.get("lecturas") if isinstance(data.get("lecturas"), dict) else {})}
+    data = data | {k: frame[k] for k in FRAME_KEYS if k in frame} | {"lecturas": readings}
     world, faces = parse(data, plots.main(setup)["roles"])
     world["aptitudes_ia"] = world["aptitudes"]
     world["localizaciones"] = world["localizaciones"][:first_places(setup)]
@@ -695,7 +877,7 @@ def reroll_player(client, setup: dict, key: str, current: str = "") -> str:
 
 NEXT_PROMPT = """Continúas una historia interactiva con una aventura nueva en el mismo mundo: la anterior acaba de terminar.
 Tipo de historia: {genres}. {tone}
-EL TIPO DE HISTORIA MARCA EL TONO Y LA ESCALA, por encima de todo lo demás. {scale}
+{priority} {scale}
 {plot}
 {fantasy}
 El mundo hasta ahora:
@@ -736,13 +918,16 @@ def generate_next(client, setup: dict, story: str, people: list[str], change: di
     pasado; `people`: «Nombre (papel)» de los personajes que ya existen; `change`: la carta de «El mundo cambia».
     Lanza OSError si Ollama falla y ValueError si no responde JSON."""
     old = setup["mundo"]
-    props = schema(False, [c["posicion"] for c in spread])["properties"]
+    # la situación y las amenazas, del esquema del marco; el resto de la ficha del mundo (reglas, capas, lo fantástico)
+    # se conserva, y el secreto sí se renueva
+    props = (schema(False, [c["posicion"] for c in spread])["properties"] | frame_schema(setup)["properties"]
+             | {"secreto": _TEXT})
     keep = [*ROLES, "arranque", "mision", "localizaciones", "secreto", "resumen", "situacion", "amenaza_vigente",
             "amenaza_acecho", *(["lecturas"] if spread else [])]
     props = {k: props[k] for k in keep} | {"cambio": _TEXT}
     prompt = NEXT_PROMPT.format(
-        genres=kinds(setup), tone=tone_line(setup), scale=scale_rule(setup),
-        fantasy=FANTASY.get(setup.get("fantasia"), FANTASY["contenida"]), world=narrator_view(old),
+        genres=kinds(setup), tone=tone_line(setup), scale=scale_rule(setup), priority=PRIORITY,
+        fantasy=FANTASY[fantasy_level(setup)], world=narrator_view(old),
         story=story or "(sin resumen)", people=", ".join(people) or "ninguno", player=player_line(setup),
         change=label(change["carta"], change["invertida"]), names=old.get("estilo_nombres", ""),
         cards=(CARDS_RULE + "\n".join(f"- {c['posicion']}: {label(c['carta'], c['invertida'])}" for c in spread)
@@ -818,6 +1003,19 @@ def rename_repeated(client, world: dict, faces: list[dict], forbidden: list[str]
 
 # --- lo que ve cada uno ---
 
+def place_parts(entry: str) -> dict[str, str]:
+    """Un lugar guardado → {"nombre", "descripcion", "quien", "reglas", "objetivo"} (los de antes, sin quién ni reglas)."""
+    name, _, rest = entry.partition(":")
+    parts = [p.strip() for p in rest.split(" | ")]
+    out = {"nombre": name.strip(), "descripcion": parts[0] if parts else "", "quien": "", "reglas": "", "objetivo": ""}
+    for part in parts[1:]:
+        title, _, value = part.partition(":")
+        key = {"Quién": "quien", "Reglas": "reglas", "Objetivo": "objetivo"}.get(title.strip())
+        if key:
+            out[key] = value.strip()
+    return out
+
+
 def _place_names(world: dict) -> list[str]:
     return [p.partition(":")[0].strip() for p in world.get("localizaciones", [])]
 
@@ -825,8 +1023,15 @@ def _place_names(world: dict) -> list[str]:
 def public_view(world: dict, faces: list[dict], names: dict[str, str] = POSITIONS) -> str:
     """El mundo en Markdown para enseñarlo al jugador: sin el secreto ni lo que ocultan los rostros.
     `names`: cómo se llama cada parte según la trama (ver titles)."""
+    known = [f.partition(" (conocido)")[0] + " — " + (f.partition("Día a día: ")[2].partition(" |")[0] or "")
+             for f in world.get("fantastico") or [] if " (conocido)" in f]  # lo oculto no se enseña
     lines = [f"### {world['nombre']}", *([f"*{world['resumen']}*", ""] if world.get("resumen") else []),
              world["situacion"], "",
+             *([f"**Cómo funciona.** {rules_line(world).removeprefix('Cómo funciona: ')}", ""]
+               if rules_line(world) else []),
+             *([f"**{LAYERS['todos_saben']}:** {world['todos_saben']}", ""] if world.get("todos_saben") else []),
+             *([f"**{LAYERS['rumor']}:** {world['rumor']}", ""] if world.get("rumor") else []),
+             *(["**Lo fantástico:** " + "; ".join(k.rstrip(" —") for k in known), ""] if known else []),
              f"**{names['amenaza_vigente']}:** {world['amenaza_vigente']}", "",
              f"**{names['amenaza_acecho']}:** {world['amenaza_acecho']}", "", "**Rostros**"]
     for p in faces:
@@ -848,6 +1053,7 @@ def narrator_view(world: dict, names: dict[str, str] = POSITIONS) -> str:
         f"{names['amenaza_vigente']}: {world['amenaza_vigente']}",
         f"{names['amenaza_acecho']} (aún no ha estallado; anúncialo con señales): {world['amenaza_acecho']}",
         f"Estilo de nombres (úsalo para cualquier personaje nuevo): {world['estilo_nombres']}",
+        *filter(None, [rules_line(world), layers_line(world), fantastic_line(world)]),
         f"Misión: {world['mision']}",
         "Lugares de la misión: " + ", ".join(_place_names(world)),
         f"Secreto (solo lo sabes tú; desvélalo con pistas, poco a poco): {world['secreto']}",
@@ -969,7 +1175,7 @@ def _steps(world, player, romance_name, plot_keys, cards, duration) -> list[tupl
 
 MISSIONS_PROMPT = """Continúas una historia interactiva. Prepara las siguientes partes de la misión.
 Tipo de historia: {genres}. {tone}
-EL TIPO DE HISTORIA MARCA EL TONO Y LA ESCALA, por encima de todo lo demás. {scale}
+{priority} {scale}
 {plot}
 El mundo:
 {world}
@@ -995,17 +1201,15 @@ def generate_missions(client, setup: dict, story: str, start: int, count: int, m
     Lanza OSError si la IA falla y ValueError si no responde JSON."""
     world, main = setup["mundo"], plots.main(setup)
     prompt = MISSIONS_PROMPT.format(
-        genres=kinds(setup), tone=tone_line(setup), scale=scale_rule(setup),
+        genres=kinds(setup), tone=tone_line(setup), scale=scale_rule(setup), priority=PRIORITY,
         plot=plot_fields(setup)["plot"], world=narrator_view(world, titles(setup)),
         old_places=", ".join(_place_names(world)) or "ninguno", story=story or "(sin resumen)",
         moment=MOMENTS.get(moment, ""), places=places_rule(setup, count, main["roles"], start=start),
         people=", ".join(r.partition(":")[0].strip() for r in world.get("rostros", [])) or "ninguno",
         banned=", ".join([*BANNED_NAMES, *used]), banned_words=", ".join(BANNED_WORDS), language=LANGUAGE,
         **names_fields(setup))
-    place = {"type": "object", "properties": {k: _TEXT for k in ("nombre", "descripcion", "objetivo")},
-             "required": ["nombre", "descripcion", "objetivo"]}
     data = client.chat_json([Message("user", prompt)], {"type": "object", "properties": {
-        "localizaciones": {"type": "array", "items": place}}, "required": ["localizaciones"]},
+        "localizaciones": {"type": "array", "items": _PLACE}}, "required": ["localizaciones"]},
         temperature=0.8, max_tokens=800)
     if not isinstance(data, dict):
         raise ValueError("la respuesta no es un objeto JSON")
