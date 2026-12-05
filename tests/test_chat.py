@@ -1406,3 +1406,12 @@ def test_los_lugares_llevan_quien_y_reglas():
     assert place_parts(line) == {"nombre": "El Muelle Mudo", "descripcion": "muelle con faroles rotos",
                                  "quien": "Orsk", "reglas": "nadie pesca de noche", "objetivo": "recoger aceite"}
     assert place_parts("La Abadía: campanas | Objetivo: el badajo")["objetivo"] == "el badajo"  # los de antes
+
+
+def test_las_cartas_de_las_tensiones_eligen_el_tipo_de_conflicto():
+    from fabula.models.world import conflict_hint
+    hint = conflict_hint({"posicion": "amenaza_vigente", "carta": "Seis de Oros", "invertida": True})
+    assert "una herencia" in hint and "una deuda" in hint  # alguna vez sí, pero solo si lo trae Oros
+    assert "un crimen" in conflict_hint({"posicion": "situacion", "carta": "Rey de Espadas", "invertida": False})
+    assert conflict_hint({"posicion": "amenaza_acecho", "carta": "La Torre", "invertida": False}) == ""  # mayor
+    assert conflict_hint({"posicion": "rostro_cambia", "carta": "As de Copas", "invertida": False}) == ""  # no es tensión

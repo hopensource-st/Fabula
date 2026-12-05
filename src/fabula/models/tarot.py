@@ -17,6 +17,25 @@ SUITS = {  # palo → ámbito
     "Oros": "lo material y el saber práctico",
 }
 
+# Qué tipo de conflicto da cada palo al crear el mundo. Las numeradas solo decían su numerología y su ámbito
+# («estabilidad…; lo material y el saber práctico»): demasiado abstracto, y gemma volvía a sus temas de siempre
+# (comercio, escasez, deudas), sobre todo con Oros. Ahora esos temas solo los trae una carta de Oros, y como una opción
+# más: alguna vez está bien, el problema era que salían siempre. Solo lo recibe el creador del mundo; en el chat, la
+# carta no cambia
+CONFLICTS = {
+    "Espadas": "un crimen, una mentira, una traición, un juicio, una conspiración o un secreto que alguien quiere enterrar",
+    "Bastos": "una ambición, una rivalidad, una venganza, una persecución, una huida o un desafío violento",
+    "Copas": "un amor, una familia rota, unos celos, un duelo, una lealtad puesta a prueba o una obsesión",
+    "Oros": "una herencia, una casa o una tierra, un objeto codiciado, un oficio, la salud, una deuda o un negocio "
+            "que se hunde (con esta carta, estos dos sí valen, aunque en general se eviten)",
+}
+
+
+def conflict(card: str) -> str:
+    """La familia de conflictos de una carta (las del palo); los arcanos mayores ya son concretos: nada."""
+    return CONFLICTS.get(card.partition(" de ")[2], "")
+
+
 # nombre → (del derecho, invertida)
 MAJORS = {
     "El Loco": ("un comienzo, un salto al vacío, libertad", "imprudencia, un riesgo absurdo, ir sin rumbo"),
